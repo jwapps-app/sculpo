@@ -5,6 +5,9 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # A manual run rebuilds the same source on today's base images, which is how
+  # operating-system fixes reach :latest between code changes.
+  workflow_dispatch:
 
 jobs:
   # Nothing reaches the registry until this passes. Images used to publish on
