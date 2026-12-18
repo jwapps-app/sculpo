@@ -11,7 +11,7 @@ import {
   type LocalSaveState,
   type StoredDoc,
 } from "../lib/localStore";
-import { validateProject } from "../lib/projectFile";
+import { MAX_NAME_CHARS, validateProject } from "../lib/projectFile";
 import { useScene } from "./store";
 import { setSignOutHooks, useAuth } from "./auth";
 import type { Project } from "../types/scene";
@@ -55,6 +55,8 @@ interface Doc {
   revision: number | null;
   /** The project the server last acknowledged, by identity. */
   acknowledged: Project | null;
+  /** The project last filed as a draft of its own, by identity. */
+  drafted?: Project | null;
 }
 
 const docs = new Map<string, Doc>();
@@ -105,13 +107,32 @@ function stored(doc: Doc): StoredDoc {
   };
 }
 
-async function persist(doc: Doc, active: boolean): Promise<void> {
-  const ok = active
-    ? await writeDoc(`current:${doc.account}`, stored(doc))
-    : isDirty(doc)
-      ? await writeDoc(`pending:${doc.token}`, stored(doc))
-      : (await deleteDoc(`pending:${doc.token}`), true);
+// `current:<account>` is one slot, shared by every tab the account has open,
+// so the last tab to write it wins. An unsent draft therefore also gets a
+// record of its own (`draft`) when it is not on screen, or when the page is
+// being left: another tab writing the slot afterwards cannot take it away.
+async function persist(doc: Doc, active: boolean, draft = !active): Promise<boolean> {
+  let ok = true;
+  if (active) ok = await writeDoc(`current:${doc.account}`, stored(doc));
+  if (!isDirty(doc)) {
+    doc.drafted = null;
+    await deleteDoc(`pending:${doc.token}`);
+  } else if (draft) {
+    ok = (await fileDraft(doc)) && ok;
+  }
   useCloudSync.setState({ local: ok ? "ok" : localSaveState() });
+  return ok;
+}
+
+// Work done signed out has no server to be sent to, and lives in its
+// account's one slot. A draft already filed as it stands is not rewritten:
+// a large design waiting out a long outage would be copied on every retry.
+async function fileDraft(doc: Doc): Promise<boolean> {
+  if (doc.account === accountKey(null) || doc.drafted === doc.project) return true;
+  const project = doc.project;
+  const ok = await writeDoc(`pending:${doc.token}`, stored(doc));
+  if (ok) doc.drafted = project;
+  return ok;
 }
 
 function scheduleLocal(delayMs = SYNC_DELAYS.local) {
@@ -119,25 +140,41 @@ function scheduleLocal(delayMs = SYNC_DELAYS.local) {
   localTimer = setTimeout(() => void flushLocal(), delayMs);
 }
 
-/** Writes the design on screen to the browser now. Awaitable. */
-export function flushLocal(): Promise<void> {
+/**
+ * Writes the design on screen to the browser now. Awaitable. `leaving` says
+ * the page may be about to go away, so unsent edits are filed as a draft too.
+ */
+export function flushLocal(leaving = false): Promise<void> {
   if (localTimer) {
     clearTimeout(localTimer);
     localTimer = null;
   }
   const doc = activeDoc();
   if (!doc) return localWrite;
-  localWrite = localWrite.then(() => persist(doc, true));
+  localWrite = localWrite.then(async () => {
+    await persist(doc, true, leaving);
+  });
   return localWrite;
+}
+
+/**
+ * Whether reloading the page now would lose nothing: the browser is keeping
+ * its copy, or there is nothing on screen the server does not already hold.
+ */
+export function safeToReload(): boolean {
+  const doc = activeDoc();
+  return useCloudSync.getState().local === "ok" || !doc || !isDirty(doc);
 }
 
 // ---- Cloud saves -------------------------------------------------------------
 
 const queue: string[] = [];
-let running = false;
+let draining: Promise<void> | null = null;
 let cloudTimer: ReturnType<typeof setTimeout> | null = null;
-let retryTimer: ReturnType<typeof setTimeout> | null = null;
-let retryDelay = 5_000;
+// Designs whose last save failed, each waiting on its own timer: a second
+// design failing must not cancel the first one's retry.
+const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; delay: number }>();
+export const RETRY = { first: 5_000, max: 60_000 };
 // A notice worth keeping on screen through the routine saves that follow
 // it — "your version was saved as a copy" must outlive the rename it causes.
 let notice: { text: string; at: number } | null = null;
@@ -153,24 +190,52 @@ function scheduleCloud(token: string) {
   cloudTimer = setTimeout(() => enqueue(token), SYNC_DELAYS.cloud);
 }
 
-async function drain(): Promise<void> {
-  if (running) return;
-  if (useAuth.getState().status !== "signed-in") return;
-  running = true;
-  try {
+// One drain at a time, and everyone who asks waits on the same one: a caller
+// that needs the save finished (Save now, sign-out) gets it finished, rather
+// than returning at once because a drain was already under way.
+function drain(): Promise<void> {
+  if (draining) return draining;
+  if (useAuth.getState().status !== "signed-in") return Promise.resolve();
+  const run = (async () => {
     while (queue.length) {
       const token = queue.shift()!;
       const doc = docs.get(token);
       if (doc && doc.account === currentAccount()) await save(doc);
     }
-  } finally {
-    running = false;
+  })().finally(() => {
+    if (draining === run) draining = null;
+  });
+  draining = run;
+  return run;
+}
+
+function retryLater(token: string) {
+  const last = retries.get(token);
+  if (last) clearTimeout(last.timer);
+  const delay = last ? Math.min(last.delay * 2, RETRY.max) : RETRY.first;
+  retries.set(token, { delay, timer: setTimeout(() => enqueue(token), delay) });
+}
+
+function retried(token: string) {
+  const last = retries.get(token);
+  if (last) clearTimeout(last.timer);
+  retries.delete(token);
+}
+
+/** Everything waiting on a retry, now: the connection is back. */
+function retryAll() {
+  for (const [token, r] of retries) {
+    clearTimeout(r.timer);
+    enqueue(token);
   }
 }
 
 async function save(doc: Doc): Promise<void> {
   const snapshot = doc.project;
-  if (snapshot === doc.acknowledged) return;
+  if (snapshot === doc.acknowledged) {
+    retried(doc.token);
+    return;
+  }
   // Don't create cloud rows for untouched empty scenes.
   if (!doc.cloudId && snapshot.rootOrder.length === 0) {
     doc.acknowledged = snapshot;
@@ -179,6 +244,8 @@ async function save(doc: Doc): Promise<void> {
   useCloudSync.setState({ status: "saving", detail: null });
   try {
     let detail: string | null = null;
+    // The project the server holds once this save lands.
+    let sent = snapshot;
     if (doc.cloudId) {
       try {
         const meta = await api.updateProject(
@@ -192,11 +259,19 @@ async function save(doc: Doc): Promise<void> {
         if (err instanceof ApiError && err.status === 409) {
           // Another device saved a newer version. Theirs stays; this
           // version becomes its own project, so neither is lost.
-          const name = snapshot.name.endsWith(" (copy)") ? snapshot.name : `${snapshot.name} (copy)`;
+          const suffix = " (copy)";
+          const name = snapshot.name.endsWith(suffix)
+            ? snapshot.name
+            : `${snapshot.name.slice(0, MAX_NAME_CHARS - suffix.length)}${suffix}`;
           const meta = await api.createProject(name, { ...snapshot, name });
           doc.cloudId = meta.id;
           doc.revision = meta.revision;
+          // The rename makes a new project object. If nothing else changed
+          // while the copy was being made, that object is what the server
+          // holds, and must not go up a second time.
+          const unchanged = doc.project === snapshot;
           renameDoc(doc, name);
+          if (unchanged) sent = doc.project;
           detail = `“${snapshot.name}” was changed on another device, so your version was saved as “${name}”.`;
         } else if (err instanceof ApiError && err.status === 404) {
           // The row is gone — deleted from another device, or the server
@@ -216,15 +291,21 @@ async function save(doc: Doc): Promise<void> {
     }
     // The server now holds `snapshot`. Edits made while it was in flight
     // leave the doc dirty, and go up next.
-    doc.acknowledged = snapshot;
+    doc.acknowledged = sent;
     const active = useScene.getState().docToken === doc.token;
     if (active) useScene.getState().setCloudRef(doc.cloudId, doc.revision);
-    if (doc.project !== snapshot) enqueue(doc.token);
+    if (doc.project !== sent) enqueue(doc.token);
     await persist(doc, active);
-    retryDelay = 5_000;
+    retried(doc.token);
     if (detail) notice = { text: detail, at: Date.now() };
     const shown = notice && Date.now() - notice.at < NOTICE_MS ? notice.text : null;
-    useCloudSync.setState({ status: "saved", detail: shown });
+    // "Saved" is about this design. Others still waiting are said so, or the
+    // status would claim more than is true.
+    const waiting =
+      retries.size > 0
+        ? `${retries.size === 1 ? "Another design is" : `${retries.size} other designs are`} still waiting to upload.`
+        : null;
+    useCloudSync.setState({ status: "saved", detail: shown ?? waiting });
     if (doc.cloudId && doc.revision !== null) tellOtherTabs(doc.cloudId, doc.revision);
     if (active && doc.cloudId) void refreshThumbnail(doc.cloudId, doc.token);
   } catch (err) {
@@ -232,11 +313,10 @@ async function save(doc: Doc): Promise<void> {
       status: "error",
       detail: err instanceof Error ? err.message : "Sync failed.",
     });
-    // Keep the edits and try again later; the local copy has them meanwhile.
-    if (retryTimer) clearTimeout(retryTimer);
-    const token = doc.token;
-    retryTimer = setTimeout(() => enqueue(token), retryDelay);
-    retryDelay = Math.min(retryDelay * 2, 60_000);
+    // Keep the edits and try again later. The browser keeps them meanwhile,
+    // as a draft of their own in case the page closes before the retry.
+    void fileDraft(doc);
+    retryLater(doc.token);
   }
 }
 
@@ -388,6 +468,7 @@ function afterSignOut() {
 async function restore(): Promise<void> {
   const account = currentAccount();
   const anonymous = accountKey(null);
+  const before = useScene.getState();
 
   // Designs saved by versions that used localStorage belong to nobody in
   // particular; treat them as anonymous work.
@@ -413,13 +494,20 @@ async function restore(): Promise<void> {
 
   let own = await readDoc(`current:${account}`);
   const stray = account === anonymous ? null : await readDoc(`current:${anonymous}`);
+  // A design is worth restoring if it has something in it, or if it is a
+  // cloud project: one emptied on purpose is still that project, and the
+  // emptying still has to reach the server.
+  const worth = (d: StoredDoc | null): d is StoredDoc => !!d && (d.project.rootOrder.length > 0 || !!d.cloudId);
 
   // Work done on this browser while signed out is adopted by whoever signs
   // in next: it is nobody else's. If it is the only design there is, it goes
   // on screen; otherwise it is saved to the account as its own project.
+  // The anonymous copy is removed only once the account holds it.
+  let dropStray = false;
   if (stray && stray.project.rootOrder.length) {
-    if (!own || !own.project.rootOrder.length) {
+    if (!worth(own)) {
       own = { ...stray, account, cloudId: null, revision: null, synced: false };
+      dropStray = true;
     } else {
       const doc: Doc = {
         token: stray.token,
@@ -430,13 +518,28 @@ async function restore(): Promise<void> {
         acknowledged: null,
       };
       docs.set(doc.token, doc);
-      await persist(doc, false);
+      if (await persist(doc, false)) await deleteDoc(`current:${anonymous}`);
       enqueue(doc.token);
     }
-    await deleteDoc(`current:${anonymous}`);
   }
 
-  if (own && own.project.rootOrder.length) {
+  // The slot is shared by every tab. If the last tab to write it had this
+  // design open unchanged, a draft another tab left of the same design is
+  // the newer work, and is what goes on screen.
+  if (own && own.synced && own.cloudId && account !== anonymous) {
+    const drafts = (await listPending())
+      .filter((d) => d.account === account && d.cloudId === own!.cloudId)
+      .sort((a, b) => b.savedAt - a.savedAt);
+    if (drafts[0]) own = drafts[0];
+  }
+
+  // Whoever started working before this finished keeps what they made.
+  const now = useScene.getState();
+  const untouched = now.docToken === before.docToken && now.project === before.project;
+  // The record `own` came from, which the design on screen now replaces.
+  let superseded: string | null = null;
+
+  if (worth(own) && untouched) {
     let project: Project;
     try {
       project = validateProject(own.project);
@@ -445,13 +548,37 @@ async function restore(): Promise<void> {
     }
     useScene.getState().loadProject(project, own.cloudId, own.revision);
     declareDoc({ account, synced: own.synced });
+    superseded = own.token;
     if (own.synced && own.cloudId) void reconcile(own.cloudId, own.revision, useScene.getState().docToken);
   } else {
-    declareDoc({ account, synced: true });
+    if (worth(own) && !own.synced) {
+      // Not shown, but its unsent edits still go up, as their own design.
+      const doc: Doc = {
+        token: own.token,
+        account,
+        project: own.project,
+        cloudId: own.cloudId,
+        revision: own.revision,
+        acknowledged: null,
+      };
+      docs.set(doc.token, doc);
+      await persist(doc, false);
+      enqueue(doc.token);
+    }
+    declareDoc({ account, synced: now.project.rootOrder.length === 0 && !now.cloudProjectId });
   }
 
+  // A draft with the same token is the design now on screen under a new
+  // one. Drop it once the new copy is written, or it would be uploaded a
+  // second time and come back as a "(copy)".
+  if (superseded) {
+    await flushLocal();
+    if (useCloudSync.getState().local === "ok") await deleteDoc(`pending:${superseded}`);
+  }
+  if (dropStray && useCloudSync.getState().local === "ok") await deleteDoc(`current:${anonymous}`);
+
   // Designs with unsent edits, from earlier sessions of this account.
-  await restorePendingFor(account);
+  await restorePendingFor(account, superseded);
   restoreDone?.();
 }
 
@@ -469,6 +596,9 @@ async function reconcile(cloudId: string, revision: number | null, token: string
     if (doc && isDirty(doc)) return; // edited meanwhile; the save will sort it out
     const full = await api.getProject(cloudId);
     if (useScene.getState().docToken !== token) return;
+    // An edit made while that was on its way must not be replaced by it.
+    const now = docs.get(token);
+    if (now && isDirty(now)) return;
     useScene.getState().loadProject(validateProject(full.data), full.id, full.revision);
     declareDoc({ synced: true });
   } catch {
@@ -539,12 +669,20 @@ export function startCloudSync(): () => void {
       // Signed in: the design on screen (anonymous work, or this account's
       // own after a session expired) belongs to this account now.
       const doc = activeDoc();
+      if (doc && doc.account === accountKey(null) && doc.project.rootOrder.length === 0 && !doc.cloudId) {
+        // Nothing on screen (the canvas a sign-out leaves): bring back the
+        // design this account had open, as a fresh page would.
+        retryAll();
+        void restore();
+        return;
+      }
       if (doc && doc.account === accountKey(null)) {
         doc.account = currentAccount();
         doc.acknowledged = null;
       }
       void restorePendingFor(currentAccount());
       if (doc && isDirty(doc)) enqueue(doc.token);
+      retryAll();
     }
     if (state.status !== "signed-in") {
       useCloudSync.setState({ status: "idle", detail: null });
@@ -556,12 +694,13 @@ export function startCloudSync(): () => void {
     void restore();
   }
 
-  const onHide = () => void flushLocal();
+  const onHide = () => void flushLocal(true);
   const onVisibility = () => {
-    if (document.visibilityState === "hidden") void flushLocal();
+    if (document.visibilityState === "hidden") void flushLocal(true);
   };
   window.addEventListener("pagehide", onHide);
   document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("online", retryAll);
 
   return () => {
     unsubScene();
@@ -570,15 +709,17 @@ export function startCloudSync(): () => void {
     channel = null;
     window.removeEventListener("pagehide", onHide);
     document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("online", retryAll);
     if (cloudTimer) clearTimeout(cloudTimer);
     if (localTimer) clearTimeout(localTimer);
-    if (retryTimer) clearTimeout(retryTimer);
+    for (const r of retries.values()) clearTimeout(r.timer);
+    retries.clear();
   };
 }
 
-async function restorePendingFor(account: string) {
+async function restorePendingFor(account: string, except: string | null = null) {
   for (const pending of await listPending()) {
-    if (pending.account !== account || docs.has(pending.token)) continue;
+    if (pending.account !== account || docs.has(pending.token) || pending.token === except) continue;
     docs.set(pending.token, {
       token: pending.token,
       account,

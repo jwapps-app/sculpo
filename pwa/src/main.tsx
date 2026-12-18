@@ -5,7 +5,7 @@ import App from "./App.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { APP_NAME } from "./constants/branding.ts";
 import { manifoldReady } from "./lib/manifold.ts";
-import { flushLocal } from "./state/cloudSync.ts";
+import { flushLocal, safeToReload } from "./state/cloudSync.ts";
 
 document.title = APP_NAME;
 
@@ -28,7 +28,11 @@ if ("serviceWorker" in navigator) {
     reloaded = true;
     // Whatever was edited in the last second goes to the browser's copy
     // first; the reload would otherwise drop it.
-    void flushLocal().finally(() => window.location.reload());
+    // If the browser could not keep it and the server does not have it,
+    // the new version waits for a reload the user chooses.
+    void flushLocal(true).finally(() => {
+      if (safeToReload()) window.location.reload();
+    });
   });
 }
 
