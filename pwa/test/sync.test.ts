@@ -16,6 +16,7 @@ vi.mock("../src/lib/manifold", () => ({
   useManifoldLoaded: () => false,
   filletedBox: () => null,
   cutGroup: () => null,
+  cutGroupRims: () => null,
   toManifold: () => null,
   fromManifold: () => null,
   weldCoincident: () => null,

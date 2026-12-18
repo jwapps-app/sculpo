@@ -109,6 +109,19 @@ function parentMatrixOf(s: { editingGroupId: string | null; project: Project }, 
   return null;
 }
 
+/**
+ * A shape positioned in world space, as the group it is about to join holds
+ * it. The placement preview, the workplane and the free-spot search all work
+ * in world space; a child's transform is in its group's frame, so dropped in
+ * unconverted it lands wherever the group's own transform carries it.
+ */
+function intoGroupFrame(shape: ShapeNode, group: GroupNode): ShapeNode {
+  const world = composeMatrix(shape.position, shape.rotation, shape.scale);
+  const frame = composeMatrix(group.position, group.rotation, group.scale);
+  if (Math.abs(frame.determinant()) < 1e-12) return shape;
+  return foldBoxScale({ ...shape, ...decomposeMatrix(frame.invert().multiply(world)) });
+}
+
 /** A world-space displacement as the node's parent sees it. */
 function toParentVector(v: THREE.Vector3, parent: THREE.Matrix4 | null): Vec3 {
   if (!parent) return [v.x, v.y, v.z];
@@ -399,7 +412,7 @@ export const useScene = create<SceneState>()(
                 ...st.project,
                 nodes: {
                   ...st.project.nodes,
-                  [shape.id]: shape,
+                  [shape.id]: intoGroupFrame(shape, editing),
                   [editing.id]: { ...editing, childIds: [...editing.childIds, shape.id] },
                 },
               },
@@ -429,7 +442,7 @@ export const useScene = create<SceneState>()(
                 ...st.project,
                 nodes: {
                   ...st.project.nodes,
-                  [shape.id]: shape,
+                  [shape.id]: intoGroupFrame(shape, editing),
                   [editing.id]: { ...editing, childIds: [...editing.childIds, shape.id] },
                 },
               },
@@ -792,7 +805,15 @@ export const useScene = create<SceneState>()(
 
       deleteSelected: () => {
         const { selection, project } = get();
-        const deletable = selection.filter((id) => project.nodes[id] && !project.nodes[id].locked);
+        // A lock holds through a group: one made around a locked shape cannot
+        // be deleted until the shape is unlocked, or grouping would be a way
+        // to delete what was locked against exactly that.
+        const deletable = selection.filter((id) => {
+          if (!project.nodes[id]) return false;
+          const subtree = new Set<string>();
+          collectSubtree(id, project.nodes, subtree);
+          return ![...subtree].some((n) => project.nodes[n]?.locked);
+        });
         if (deletable.length === 0) return;
         const dead = new Set<string>();
         for (const id of deletable) collectSubtree(id, project.nodes, dead);
@@ -1215,8 +1236,34 @@ export const useScene = create<SceneState>()(
   ),
 );
 
-export const undo = () => useScene.temporal.getState().undo();
-export const redo = () => useScene.temporal.getState().redo();
+// History holds the scene graph only, so stepping through it can leave the
+// selection, the group being edited or the alignment anchors pointing at
+// nodes that step removed. Whatever no longer exists is let go.
+function settleAfterHistory() {
+  const s = useScene.getState();
+  const nodes = s.project.nodes;
+  const editing = s.editingGroupId ? nodes[s.editingGroupId] : null;
+  const editingGroupId = editing && isGroup(editing) ? editing.id : null;
+  const scope = new Set(editingGroupId ? (editing as GroupNode).childIds : s.project.rootOrder);
+  const selection = s.selection.filter((id) => nodes[id] && scope.has(id));
+  const alignAnchors = s.alignAnchors.filter((id) => nodes[id]);
+  if (
+    selection.length !== s.selection.length ||
+    alignAnchors.length !== s.alignAnchors.length ||
+    editingGroupId !== s.editingGroupId
+  ) {
+    useScene.setState({ selection, alignAnchors, editingGroupId });
+  }
+}
+
+export const undo = () => {
+  useScene.temporal.getState().undo();
+  settleAfterHistory();
+};
+export const redo = () => {
+  useScene.temporal.getState().redo();
+  settleAfterHistory();
+};
 
 declare global {
   interface Window {

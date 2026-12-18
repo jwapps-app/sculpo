@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { ShapeNode } from "../../types/scene";
 import type { PickEdge, Pt } from "./types";
 import { parsePicks, parseSinks } from "./picks";
+import { bakeTransform } from "../transform";
 
 // The rims of a drilled hole. A cylinder hole's own two rims are usually in
 // the air — it pokes through the plate it drills — and the lines the cut
@@ -163,8 +164,12 @@ export function flaredCutter(profile: Pt[], spec: RimSpec): THREE.BufferGeometry
     spec.segments,
   );
   geo.rotateX(Math.PI / 2);
-  geo.applyMatrix4(new THREE.Matrix4().fromArray(spec.frame));
-  return geo;
+  // A mirrored hole's frame is a reflection. Applied as it stands it turns
+  // the cutter inside out, and a cutter of negative volume adds material
+  // where it should remove it.
+  const placed = bakeTransform(geo, new THREE.Matrix4().fromArray(spec.frame));
+  geo.dispose();
+  return placed;
 }
 
 /**
