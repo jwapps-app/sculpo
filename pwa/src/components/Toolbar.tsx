@@ -198,20 +198,27 @@ export function Toolbar() {
   const onExport = (format: "stl" | "obj", selectionOnly: boolean) => {
     setMenu(null);
     const state = useScene.getState();
-    const { exported, skippedHoles } = exportSceneStl(state.project, {
+    const { exported, skippedHoles, failed } = exportSceneStl(state.project, {
       format,
       onlyIds: selectionOnly ? state.selection : undefined,
     });
+    const missing =
+      failed > 0
+        ? `${failed} object(s) produced no geometry and ${exported === 0 ? "could not be exported" : "are NOT in the file"} — check the groups that show nothing in the view.`
+        : "";
     if (exported === 0) {
       alert(
-        selectionOnly
-          ? "Nothing to export — the selection has no solid geometry."
-          : "Nothing to export — the scene has no solid geometry.",
+        missing ||
+          (selectionOnly
+            ? "Nothing to export — the selection has no solid geometry."
+            : "Nothing to export — the scene has no solid geometry."),
       );
-    } else if (skippedHoles > 0) {
-      alert(
-        `Exported ${exported} object(s). Skipped ${skippedHoles} loose hole(s) — a hole only cuts when grouped with a solid.`,
-      );
+    } else if (skippedHoles > 0 || failed > 0) {
+      const holes =
+        skippedHoles > 0
+          ? `Skipped ${skippedHoles} loose hole(s) — a hole only cuts when grouped with a solid.`
+          : "";
+      alert([`Exported ${exported} object(s).`, missing, holes].filter(Boolean).join(" "));
     }
   };
 
@@ -599,12 +606,15 @@ export function Toolbar() {
             const handle = importMesh(file, (tris) =>
               confirm(
                 `This mesh has ${tris.toLocaleString()} triangles.\n\n` +
-                  `OK — simplify to ~250,000 for smooth editing (the exact surface ` +
-                  `deviation is measured and reported).\n` +
+                  `OK — simplify to ~250,000 for smooth editing (an estimate of the ` +
+                  `surface deviation is reported).\n` +
                   `Cancel — keep the full resolution (booleans and saves will be slower).`,
               ),
             );
             setImporting({ name: file.name, cancel: handle.cancel });
+            // The design this import is for. One opened while a big file was
+            // still being read must not have the mesh land in it.
+            const into = useScene.getState().docToken;
             let imported;
             try {
               imported = await handle.result;
@@ -612,6 +622,10 @@ export function Toolbar() {
               setImporting(null);
             }
             const { params, name, triangles, simplifiedFrom, deviationMm } = imported;
+            if (useScene.getState().docToken !== into) {
+              alert(`“${file.name}” finished importing after another design was opened, so it was not added. Import it again here if you want it.`);
+              return;
+            }
             addImportedMesh(params, name);
             if (simplifiedFrom) {
               const dev =
@@ -620,7 +634,7 @@ export function Toolbar() {
                   : (deviationMm ?? 0).toFixed(3);
               alert(
                 `Imported. Simplified from ${simplifiedFrom.toLocaleString()} to ` +
-                  `${triangles.toLocaleString()} triangles — measured surface deviation ` +
+                  `${triangles.toLocaleString()} triangles — estimated surface deviation ` +
                   `${dev} mm.`,
               );
             }

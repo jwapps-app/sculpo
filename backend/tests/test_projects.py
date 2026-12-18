@@ -113,3 +113,78 @@ async def test_stale_save_on_foreign_project_is_still_404(client):
         headers=h2,
     )
     assert r.status_code == 404
+
+
+async def test_a_save_is_committed_before_the_client_is_told(client):
+    """The response must not start until the transaction has ended: a client
+    told "saved" drops its own copy of the edit."""
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import event
+
+    from app.database import engine
+    from app.main import app
+
+    h = await auth(client)
+    order: list[str] = []
+
+    async def recording(scope, receive, send):
+        async def tap(message):
+            if message["type"] == "http.response.start":
+                order.append("response")
+            await send(message)
+
+        await app(scope, receive, tap)
+
+    def on_commit(_conn):
+        order.append("commit")
+
+    event.listen(engine.sync_engine, "commit", on_commit)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=recording), base_url="http://test") as c:
+            r = await c.post("/api/v1/projects", json={"name": "boat", "data": DOC}, headers=h)
+            assert r.status_code == 201
+            pid = r.json()["id"]
+            r = await c.put(
+                f"/api/v1/projects/{pid}",
+                json={"name": "boat", "data": DOC, "expected_revision": 1},
+                headers=h,
+            )
+            assert r.status_code == 200
+    finally:
+        event.remove(engine.sync_engine, "commit", on_commit)
+    assert order == ["commit", "response", "commit", "response"]
+
+
+async def test_a_save_that_fails_to_commit_is_not_reported_as_saved(client, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.main import app
+
+    h = await auth(client)
+
+    async def refuse(self):
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(AsyncSession, "commit", refuse)
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        r = await c.post("/api/v1/projects", json={"name": "boat", "data": DOC}, headers=h)
+    assert r.status_code == 500
+    monkeypatch.undo()
+    assert (await client.get("/api/v1/projects", headers=h)).json() == []
+
+
+def test_every_route_ends_its_transaction_before_responding():
+    """A route that injects the session with the default scope would commit
+    after its response has gone out."""
+    import pathlib
+
+    app_dir = pathlib.Path(__file__).resolve().parent.parent / "app"
+    late = [
+        f"{path.relative_to(app_dir)}:{n}"
+        for path in app_dir.rglob("*.py")
+        for n, line in enumerate(path.read_text().splitlines(), 1)
+        if "Depends(get_db" in line and 'scope="function"' not in line
+    ]
+    assert late == []

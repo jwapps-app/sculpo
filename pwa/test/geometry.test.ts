@@ -4,7 +4,7 @@ import { bakeTransform, isDecomposable, worldNormal } from "../src/lib/transform
 import { decodeMeshGeometry, encodeMeshParams } from "../src/lib/meshData";
 import { filletArc } from "../src/lib/rounding/fillet2d";
 import { formatPicks, parsePicks, parseSinks } from "../src/lib/rounding/picks";
-import { flaredProfile, rimEdges, RIM_BOTTOM, RIM_TOP, type RimSpec } from "../src/lib/rounding/rims";
+import { flaredCutter, flaredProfile, rimEdges, RIM_BOTTOM, RIM_TOP, type RimSpec } from "../src/lib/rounding/rims";
 import { planAlign } from "../src/lib/align";
 import { clampParam } from "../src/lib/paramLimits";
 
@@ -153,6 +153,31 @@ describe("hole rims", () => {
     const sunk = rimEdges(hole({ top: { size: 8, angle: 90 } }), { top: 5, bottom: null });
     expect(sunk.map((e) => e.id)).toEqual([RIM_TOP]);
     expect(sunk[0].points.slice(0, 3)).toEqual([4, 0, 5]);
+  });
+});
+
+describe("hole rim cutters", () => {
+  const spec = (frame: THREE.Matrix4): RimSpec => ({
+    frame: frame.toArray(),
+    r: 3,
+    z0: -10,
+    z1: 10,
+    segments: 48,
+    top: { size: 8, angle: 90 },
+  });
+
+  it("cuts the same from a mirrored hole as from the original", () => {
+    const plain = spec(new THREE.Matrix4().makeTranslation(5, 0, 0));
+    const mirrored = spec(
+      new THREE.Matrix4().makeTranslation(5, 0, 0).multiply(new THREE.Matrix4().makeScale(-1, 1, 1)),
+    );
+    const profile = flaredProfile(plain, { top: 5, bottom: -5 })!;
+    const a = signedVolume(flaredCutter(profile, plain));
+    const b = signedVolume(flaredCutter(profile, mirrored));
+    // A cutter turned inside out has negative volume, and the boolean then
+    // adds material where the hole should be.
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeCloseTo(a, 3);
   });
 });
 

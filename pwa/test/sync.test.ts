@@ -16,6 +16,7 @@ vi.mock("../src/lib/manifold", () => ({
   useManifoldLoaded: () => false,
   filletedBox: () => null,
   cutGroup: () => null,
+  cutGroupRims: () => null,
   toManifold: () => null,
   fromManifold: () => null,
   weldCoincident: () => null,
@@ -239,6 +240,111 @@ describe("keeping designs safe", () => {
     expect(copy?.data.rootOrder).toHaveLength(2);
     expect(st().cloudProjectId).toBe(copy?.id);
     expect(page.sync.useCloudSync.getState().detail).toMatch(/saved as/);
+    // The copy went up once: renaming it is not a second edit.
+    expect(copy?.revision).toBe(1);
+  });
+
+  it("keeps a conflict copy's name within the server's limit", async () => {
+    await signIn("ann");
+    const page = await boot();
+    stop = page.stop;
+    const st = page.store.useScene.getState;
+    st().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    st().setProjectName("n".repeat(200));
+    await untilSaved(page.sync);
+    const id = st().cloudProjectId!;
+    server.saveFromElsewhere(id, { ...st().project, nodes: {}, rootOrder: [] });
+    st().addShapeWithParams("sphere", { r: 3, segments: 8 });
+    await sleep(200);
+    const copy = [...server.projects.values()].find((r) => r.id !== id);
+    expect(copy?.name.endsWith(" (copy)")).toBe(true);
+    expect(copy?.name.length).toBe(200);
+  });
+
+  it("carries the emptying of a cloud design to the server after a reload", async () => {
+    await signIn("ann");
+    let page = await boot();
+    stop = page.stop;
+    page.store.useScene.getState().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    await untilSaved(page.sync);
+    const id = page.store.useScene.getState().cloudProjectId!;
+
+    page.sync.SYNC_DELAYS.cloud = 10_000;
+    page.store.useScene.getState().selectAll();
+    page.store.useScene.getState().deleteSelected();
+    await sleep(40); // written to the browser, not yet to the cloud
+    stop();
+    expect(server.projects.get(id)?.data.rootOrder).toHaveLength(1);
+
+    page = await boot();
+    stop = page.stop;
+    await untilSaved(page.sync);
+    expect(page.store.useScene.getState().cloudProjectId).toBe(id);
+    expect(server.projects.get(id)?.data.rootOrder).toHaveLength(0);
+    expect(server.projects.get(id)?.revision).toBe(2);
+    expect(server.projects.size).toBe(1);
+  });
+
+  it("has saved by the time Save now returns", async () => {
+    await signIn("ann");
+    const page = await boot();
+    stop = page.stop;
+    server.createDelayMs = 120;
+    page.sync.SYNC_DELAYS.cloud = 10_000;
+    page.store.useScene.getState().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    await page.sync.syncNow();
+    expect(server.projects.size).toBe(1);
+  });
+
+  it("waits for a save already under way before signing out", async () => {
+    await signIn("ann");
+    const page = await boot();
+    stop = page.stop;
+    server.createDelayMs = 120;
+    page.store.useScene.getState().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    await sleep(40); // the create is in flight
+    await page.auth.useAuth.getState().signOut();
+    expect(server.projects.size).toBe(1);
+  });
+
+  it("retries every design that failed, not only the last (two designs offline)", async () => {
+    await signIn("ann");
+    const page = await boot();
+    stop = page.stop;
+    page.sync.RETRY.first = 30;
+    const st = page.store.useScene.getState;
+    server.down = true;
+    st().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    st().setProjectName("A");
+    await sleep(40); // A's save has failed
+    st().newProject();
+    st().addShapeWithParams("sphere", { r: 3, segments: 8 });
+    st().setProjectName("B");
+    await sleep(60); // and so has B's
+    expect(server.projects.size).toBe(0);
+    server.down = false;
+    await sleep(400);
+    expect([...server.projects.values()].map((r) => r.name).sort()).toEqual(["A", "B"]);
+  });
+
+  it("brings the account's design back when signing in again on the same page", async () => {
+    await signIn("ann");
+    const page = await boot();
+    stop = page.stop;
+    const st = page.store.useScene.getState;
+    st().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    st().setProjectName("mine");
+    await untilSaved(page.sync);
+    const id = st().cloudProjectId!;
+    await page.auth.useAuth.getState().signOut();
+    expect(st().project.rootOrder).toHaveLength(0);
+
+    await page.auth.useAuth.getState().authenticate("login", "ann", "pw-ann");
+    await sleep(150);
+    expect(st().project.name).toBe("mine");
+    expect(st().cloudProjectId).toBe(id);
+    expect(server.projects.size).toBe(1);
+    expect(server.projects.get(id)?.revision).toBe(1);
   });
 
   it("shows another account nothing of the last one's (F01)", async () => {
@@ -357,5 +463,62 @@ describe("two tabs on one design", () => {
     expect(tabB.store.useScene.getState().project.rootOrder).toHaveLength(2);
     expect(tabB.store.useScene.getState().cloudRevision).toBe(2);
     expect(server.projects.size).toBe(1); // no copy was made
+  });
+
+  it("keeps one tab's unsent edits when the other tab is the last to close", async () => {
+    await signIn("ann");
+    const tabA = await boot();
+    tabA.store.useScene.getState().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    await untilSaved(tabA.sync);
+    const id = tabA.store.useScene.getState().cloudProjectId!;
+    const tabB = await boot();
+    stop = () => {
+      tabA.stop();
+      tabB.stop();
+    };
+
+    // The server goes away; A is edited, B is left alone.
+    server.down = true;
+    tabA.store.useScene.getState().addShapeWithParams("sphere", { r: 3, segments: 8 });
+    await sleep(60);
+    // A closes, then B: B's unchanged copy is the last into the shared slot.
+    await tabA.sync.flushLocal(true);
+    await tabB.sync.flushLocal(true);
+    stop();
+
+    server.down = false;
+    const page = await boot();
+    stop = page.stop;
+    expect(page.store.useScene.getState().project.rootOrder).toHaveLength(2);
+    await untilSaved(page.sync);
+    await sleep(100);
+    expect(server.projects.get(id)?.data.rootOrder).toHaveLength(2);
+    expect(server.projects.size).toBe(1); // A's edits went to the design, not to a copy
+  });
+
+  it("keeps two different unsent designs, one from each tab", async () => {
+    await signIn("ann");
+    const tabA = await boot();
+    const tabB = await boot();
+    stop = () => {
+      tabA.stop();
+      tabB.stop();
+    };
+    server.down = true;
+    tabA.store.useScene.getState().addShapeWithParams("box", { w: 10, d: 10, h: 10, radius: 0 });
+    tabA.store.useScene.getState().setProjectName("from A");
+    tabB.store.useScene.getState().addShapeWithParams("sphere", { r: 3, segments: 8 });
+    tabB.store.useScene.getState().setProjectName("from B");
+    await sleep(60);
+    await tabA.sync.flushLocal(true);
+    await tabB.sync.flushLocal(true);
+    stop();
+
+    server.down = false;
+    const page = await boot();
+    stop = page.stop;
+    await untilSaved(page.sync);
+    await sleep(150);
+    expect([...server.projects.values()].map((r) => r.name).sort()).toEqual(["from A", "from B"]);
   });
 });

@@ -21,6 +21,8 @@ export interface ExportOptions {
 export interface ExportResult {
   exported: number;
   skippedHoles: number;
+  /** Solids that produced no geometry and are missing from the file. */
+  failed: number;
 }
 
 // Exports top-level nodes: groups as their evaluated CSG solid, lone solid
@@ -31,6 +33,7 @@ export function exportSceneStl(project: Project, options: ExportOptions = {}): E
   const scene = new THREE.Scene();
   let exported = 0;
   let skippedHoles = 0;
+  let failed = 0;
 
   const ids = onlyIds?.length
     ? project.rootOrder.filter((id) => onlyIds.includes(id))
@@ -54,7 +57,12 @@ export function exportSceneStl(project: Project, options: ExportOptions = {}): E
       // Lone text and SVG shapes get the same outline repair groups do.
       if (geometry && manifoldLoaded()) geometry = asClosedSolid(geometry);
     }
-    if (!geometry || !geometry.getAttribute("position")?.count) continue;
+    if (!geometry || !geometry.getAttribute("position")?.count) {
+      // A group that could not be evaluated, or one its holes cut away
+      // entirely. Either way the file is short a part, and says so.
+      failed++;
+      continue;
+    }
 
     // Bake the node's transform into the vertices rather than setting it on
     // the mesh: the exporters apply a mesh's matrix to positions but never
@@ -68,7 +76,7 @@ export function exportSceneStl(project: Project, options: ExportOptions = {}): E
     exported++;
   }
 
-  if (exported === 0) return { exported, skippedHoles };
+  if (exported === 0) return { exported, skippedHoles, failed };
 
   scene.updateMatrixWorld(true);
   const base = safeFilename(project.name);
@@ -80,5 +88,5 @@ export function exportSceneStl(project: Project, options: ExportOptions = {}): E
     const bytes = new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength);
     downloadBlob(new Blob([bytes], { type: "model/stl" }), `${base}.stl`);
   }
-  return { exported, skippedHoles };
+  return { exported, skippedHoles, failed };
 }
