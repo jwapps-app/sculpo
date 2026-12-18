@@ -26,7 +26,7 @@ async def get_current_admin(user: User = Depends(get_current_user)) -> User:
 
 @router.get("/users", response_model=AdminOverviewOut)
 async def overview(
-    _: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db)
+    _: User = Depends(get_current_admin), db: AsyncSession = Depends(get_db, scope="function")
 ) -> AdminOverviewOut:
     users = (await db.execute(select(User).order_by(User.username))).scalars().all()
     invited = (
@@ -44,7 +44,7 @@ async def overview(
 async def invite(
     payload: AllowUserIn,
     admin: User = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> InviteCreatedOut:
     username = payload.username.strip().lower()
     if not USERNAME_RE.match(username):
@@ -84,7 +84,7 @@ async def invite(
 async def revoke_invite(
     username: str,
     admin: User = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AdminOverviewOut:
     invite_row = (
         await db.execute(
@@ -101,7 +101,7 @@ async def revoke_invite(
 async def delete_user(
     user_id: str,
     admin: User = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AdminOverviewOut:
     if user_id == admin.id:
         raise HTTPException(

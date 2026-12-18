@@ -9,6 +9,11 @@ updates:
     groups:
       frontend:
         patterns: ["*"]
+    ignore:
+      # Types only. The engine that runs is the build vendored in
+      # pwa/vendor/manifold, and this package is pinned to that build's
+      # version (see VERSION there). Moved by hand, together with it.
+      - dependency-name: manifold-3d
   - package-ecosystem: pip
     directory: /backend
     schedule:

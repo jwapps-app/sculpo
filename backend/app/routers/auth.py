@@ -59,7 +59,7 @@ async def _issue_session(db: AsyncSession, user: User) -> SessionOut:
 
 
 @router.post("/register", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
-async def register(payload: CredentialsIn, db: AsyncSession = Depends(get_db)) -> SessionOut:
+async def register(payload: CredentialsIn, db: AsyncSession = Depends(get_db, scope="function")) -> SessionOut:
     username = payload.username.strip().lower()
     if not USERNAME_RE.match(username):
         raise HTTPException(
@@ -125,7 +125,7 @@ async def register(payload: CredentialsIn, db: AsyncSession = Depends(get_db)) -
 
 @router.post("/login", response_model=SessionOut)
 async def login(
-    payload: CredentialsIn, request: Request, db: AsyncSession = Depends(get_db)
+    payload: CredentialsIn, request: Request, db: AsyncSession = Depends(get_db, scope="function")
 ) -> SessionOut:
     username = payload.username.strip().lower()
     # Keyed by username AND source address. Keyed by username alone, five bad
@@ -172,7 +172,7 @@ async def login(
 async def change_password(
     payload: ChangePasswordIn,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionOut:
     # Throttle here too: a stolen token could otherwise be used to brute-force
     # the plaintext password (valuable because people reuse it elsewhere).
@@ -207,7 +207,7 @@ async def me(user: User = Depends(get_current_user)) -> UserOut:
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     # Drop every session for this user ("sign out everywhere"), including
     # any a concurrent login is about to insert.

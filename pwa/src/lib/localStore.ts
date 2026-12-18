@@ -128,10 +128,17 @@ function run<T>(
           reject(err);
           return;
         }
+        // Settled by the transaction, not the request: a put can succeed
+        // and its transaction still abort (the quota is checked at commit),
+        // and a write reported before then may never reach the disk.
         const req = fn(tx.objectStore(STORE));
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-        tx.onabort = () => reject(tx.error);
+        let result: T | undefined;
+        req.onsuccess = () => {
+          result = req.result;
+        };
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error ?? req.error);
+        tx.onabort = () => reject(tx.error ?? req.error);
       }),
   );
 }

@@ -3,7 +3,7 @@ import type { GroupNode, Project } from "../types/scene";
 import { isGroup, nodeRole } from "../types/scene";
 import { useSyncExternalStore } from "react";
 import { bakeChild, cutGroupBvh, holeLeaves, holeRimOf, prepareChild, subtreeSignature } from "./csg";
-import { manifoldLoaded } from "./manifold";
+import { cutGroupRims, manifoldLoaded } from "./manifold";
 import { holeRim, type RimExits, type RimSpec } from "./rounding/rims";
 import { bakeTransform } from "./transform";
 
@@ -39,6 +39,13 @@ export function useEvaluationTick(): number {
   return useSyncExternalStore(subscribeTick, () => tick);
 }
 
+// A group's cache key. Shapes prepared before the engine has loaded come out
+// without their rounding, so what was cut then is not the answer for the
+// same group once it has: the two are kept apart, and the group is cut again.
+function keyOf(group: GroupNode, nodes: Project["nodes"]): string {
+  return `${manifoldLoaded() ? "m" : "b"}|${subtreeSignature(group, nodes)}`;
+}
+
 function remember(signature: string, geo: THREE.BufferGeometry | null, exits: Map<string, RimExits>) {
   if (cache.size >= CACHE_MAX) {
     const oldest = cache.keys().next().value;
@@ -56,13 +63,13 @@ function remember(signature: string, geo: THREE.BufferGeometry | null, exits: Ma
 
 /** Where a group's hole children leave its material, once it has been evaluated. */
 export function peekExits(group: GroupNode, nodes: Project["nodes"]): Map<string, RimExits> | undefined {
-  return exitsCache.get(subtreeSignature(group, nodes));
+  return exitsCache.get(keyOf(group, nodes));
 }
 
 /** The evaluated geometry if this group has been evaluated already, else null.
  *  A clone: the caller owns what it gets and may dispose it. */
 export function peekEvaluated(group: GroupNode, nodes: Project["nodes"]): THREE.BufferGeometry | null | undefined {
-  const hit = cache.get(subtreeSignature(group, nodes));
+  const hit = cache.get(keyOf(group, nodes));
   return hit === undefined ? undefined : hit ? hit.clone() : null;
 }
 
@@ -160,7 +167,7 @@ function cutInWorker(
  * engine refuses. Concurrent calls for the same group share one evaluation.
  */
 export function evaluateGroupAsync(group: GroupNode, nodes: Project["nodes"]): Promise<THREE.BufferGeometry | null> {
-  const signature = subtreeSignature(group, nodes);
+  const signature = keyOf(group, nodes);
   const hit = cache.get(signature);
   if (hit !== undefined) return Promise.resolve(hit ? hit.clone() : null);
   const running = inFlight.get(signature);
@@ -210,6 +217,16 @@ export function evaluateGroupAsync(group: GroupNode, nodes: Project["nodes"]): P
       done?.exits.forEach((e, i) => {
         if (e) exits.set(holeIds[i], e);
       });
+      // No worker to cut in, but the engine is here: cut with it on this
+      // thread. The fallback below knows nothing of countersinks or rounded
+      // rims and would quietly leave them out.
+      if (!result && !getWorker() && manifoldLoaded()) {
+        const here = cutGroupRims(add, cut, cut.length ? rims : []);
+        result = here?.geometry ?? null;
+        here?.exits.forEach((e, i) => {
+          if (e) exits.set(holeIds[i], e);
+        });
+      }
       if (!result) {
         try {
           result = cutGroupBvh(add, cut);

@@ -18,10 +18,15 @@ export function importMesh(file: File, decideSimplify: (triangles: number) => bo
   // enough to parse in place. Everything heavy is STL or OBJ.
   const svg = /\.svg$/i.test(file.name);
   if (typeof Worker === "undefined" || svg) {
-    return {
-      result: import("./importMesh").then((m) => m.importMeshFile(file, decideSimplify)),
-      cancel: () => {},
-    };
+    // Nothing to stop here, but a cancelled import must still not deliver:
+    // its result is dropped when it arrives.
+    let cancel: () => void = () => {};
+    const inPlace = import("./importMesh").then((m) => m.importMeshFile(file, decideSimplify));
+    const result = new Promise<ImportedMesh>((resolve, reject) => {
+      cancel = () => reject(new DOMException("Import cancelled.", "AbortError"));
+      inPlace.then(resolve, reject);
+    });
+    return { result, cancel: () => cancel() };
   }
   const worker = new Worker(new URL("./workers/import.worker.ts", import.meta.url), { type: "module" });
   let settled = false;
