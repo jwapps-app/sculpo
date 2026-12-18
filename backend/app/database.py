@@ -21,6 +21,10 @@ class Base(DeclarativeBase):
     pass
 
 
+# Always injected as Depends(get_db, scope="function"). With that scope the
+# code after the yield runs when the route function returns, before any of
+# the response is sent, so a client is never told "saved" for a transaction
+# that then fails to commit. The default scope commits after the response.
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with SessionLocal() as session:
         try:

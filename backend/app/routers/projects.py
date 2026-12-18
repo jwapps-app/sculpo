@@ -92,7 +92,7 @@ async def _owned_meta(db: AsyncSession, user: User, project_id: str) -> ProjectM
 
 @router.get("", response_model=list[ProjectMetaOut])
 async def list_projects(
-    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db, scope="function")
 ) -> list[ProjectMetaOut]:
     # Select only the metadata columns. Loading whole entities would drag every
     # project's `data` blob into memory (and parse it) just to return four
@@ -114,7 +114,7 @@ async def create_project(
     payload: ProjectIn,
     request: Request,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ProjectMetaOut:
     await _check_size(payload, request)
     # Lock the user's row for the rest of the transaction, so two creates at
@@ -139,7 +139,7 @@ async def create_project(
 async def get_project(
     project_id: str,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ProjectOut:
     return ProjectOut.model_validate(await _owned(db, user, project_id))
 
@@ -150,7 +150,7 @@ async def update_project(
     payload: ProjectIn,
     request: Request,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ProjectMetaOut:
     await _check_size(payload, request)
     # One conditional UPDATE, so the revision check and the write are the
@@ -187,7 +187,7 @@ async def update_project(
 async def delete_project(
     project_id: str,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     result = await db.execute(
         delete(Project).where(Project.id == project_id, Project.user_id == user.id)
@@ -206,7 +206,7 @@ async def put_thumbnail(
     project_id: str,
     payload: ThumbnailIn,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """The client renders its own preview and sends it here. The server stores
     the bytes and never looks inside them — all geometry stays client-side."""
@@ -253,7 +253,7 @@ async def put_thumbnail(
 async def get_thumbnail(
     project_id: str,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     row = (
         await db.execute(
