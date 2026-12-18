@@ -27,7 +27,30 @@ import { RulerOverlay } from "./RulerOverlay";
 import { ViewCube } from "./ViewCube";
 import { PlacementPreview } from "./PlacementPreview";
 import { measureState } from "../lib/measure";
+import { useDarkMode } from "../state/theme";
+import { Plus, Minus } from "lucide-react";
 import { SceneRig } from "./SceneRig";
+
+// The ground shadow costs a second pass over every mesh on every frame. On a
+// primitive that is nothing; on a large imported scan it is the difference
+// between a tablet that keeps up and one that does not, so past this many
+// imported triangles the scene goes without.
+const SHADOW_TRIANGLE_BUDGET = 100_000;
+
+/** Whether the scene's imported meshes are too much to shadow. Read from
+ *  the encoded lengths, so it costs nothing to ask on every change. */
+function tooHeavyToShadow(nodes: Record<string, SceneNode>): boolean {
+  let triangles = 0;
+  for (const node of Object.values(nodes)) {
+    if (isGroup(node) || node.kind !== "mesh") continue;
+    const { pos, idx } = node.params;
+    // base64 is 4 characters per 3 bytes; an index is 4 bytes, a vertex 12.
+    if (typeof idx === "string") triangles += (idx.length * 0.75) / 12;
+    else if (typeof pos === "string") triangles += (pos.length * 0.75) / 36;
+    if (triangles > SHADOW_TRIANGLE_BUDGET) return true;
+  }
+  return false;
+}
 import { placementState } from "../lib/placement";
 
 // CAD/STL convention: Z is up, the workplane is XY.
@@ -46,7 +69,7 @@ function ViewButtons() {
   const ortho = useScene((s) => s.ortho);
   const setOrtho = useScene((s) => s.setOrtho);
   return (
-    <div className="absolute left-2 top-2 flex flex-col gap-1">
+    <div className="view-buttons absolute left-2 top-2 flex flex-col gap-1">
       {VIEWS.map(({ view, label, key }) => (
         <button
           key={view}
@@ -326,6 +349,8 @@ function NoWebGL() {
 }
 
 export function Viewport() {
+  const dark = useDarkMode();
+  const heavy = useScene((st) => tooHeavyToShadow(st.project.nodes));
   const nodes = useScene((s) => s.project.nodes);
   const rootOrder = useScene((s) => s.project.rootOrder);
   const clearSelection = useScene((s) => s.clearSelection);
@@ -559,6 +584,7 @@ export function Viewport() {
       <WebGLBoundary>
         {(conservative) => (
       <Canvas
+        shadows={!conservative && !heavy}
         gl={conservative ? FALLBACK_GL : undefined}
         onPointerMissed={(e) => {
           // Only a plain left-click on the canvas itself deselects. Clicks on
@@ -586,12 +612,22 @@ export function Viewport() {
           if (s.measureMode) return; // clicks are measurement points
           clearSelection();
         }}
-        className="bg-neutral-100"
+        className="model-canvas"
       >
         <Cameras />
-        <ambientLight intensity={0.7} />
-        <directionalLight position={[80, -60, 120]} intensity={1.4} />
-        <directionalLight position={[-60, 80, 40]} intensity={0.4} />
+        <hemisphereLight args={["#ffffff", "#c4cadb", 1.12]} />
+        <directionalLight position={[150, -200, 360]} intensity={1.55}
+          castShadow={!conservative && !heavy} shadow-mapSize={[1024, 1024]}
+          shadow-radius={3}>
+          <orthographicCamera attach="shadow-camera" args={[-230, 230, 230, -230, 1, 850]} />
+        </directionalLight>
+        <directionalLight position={[-60, 80, 60]} intensity={0.55} />
+        {!conservative && !heavy && rootOrder.length > 0 && (
+          <mesh receiveShadow position={[0, 0, -0.04]} raycast={() => null}>
+            <planeGeometry args={[440, 440]} />
+            <shadowMaterial transparent opacity={dark ? 0.32 : 0.15} depthWrite={false} />
+          </mesh>
+        )}
 
         <Grid
           rotation={[Math.PI / 2, 0, 0]}
@@ -600,9 +636,9 @@ export function Viewport() {
           cellSize={1}
           cellThickness={0.4}
           sectionSize={10}
-          sectionThickness={1}
-          cellColor="#b8bcc4"
-          sectionColor="#8a909c"
+          sectionThickness={0.8}
+          cellColor={dark ? "#414956" : "#cbd2dd"}
+          sectionColor={dark ? "#657187" : "#9da9bb"}
           fadeDistance={600}
           fadeStrength={1.5}
           side={THREE.DoubleSide}
@@ -667,6 +703,10 @@ export function Viewport() {
         )}
       </WebGLBoundary>
       <ViewButtons />
+      <div className="zoom-buttons">
+        <button aria-label="Zoom in" onClick={() => sceneApi.zoomBy(1.25)}><Plus size={17} /></button>
+        <button aria-label="Zoom out" onClick={() => sceneApi.zoomBy(0.8)}><Minus size={17} /></button>
+      </div>
       <DragChip />
       {marqueeStyle && (
         <div

@@ -180,6 +180,18 @@ export function SceneRig() {
       controls.update();
     };
 
+    sceneApi.zoomBy = (factor) => {
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, 0.01, 1000);
+        camera.updateProjectionMatrix();
+      } else {
+        const offset = camera.position.clone().sub(controls.target);
+        offset.setLength(THREE.MathUtils.clamp(offset.length() / factor, 0.2, 4000));
+        camera.position.copy(controls.target).add(offset);
+      }
+      controls.update();
+    };
+
     sceneApi.zoomToFit = () => {
       const box = new THREE.Box3();
       let any = false;
@@ -529,6 +541,7 @@ export function SceneRig() {
 
     return () => {
       sceneApi.setView = () => {};
+      sceneApi.zoomBy = () => {};
       sceneApi.zoomToFit = () => {};
       sceneApi.orbitBy = () => {};
       sceneApi.dropShape = () => {};

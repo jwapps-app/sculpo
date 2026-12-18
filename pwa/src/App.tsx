@@ -1,5 +1,6 @@
-import { useEffect } from "react";
-import { Toolbar } from "./components/Toolbar";
+import { PanelLeft, PanelRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Toolbar, StatusBar } from "./components/Toolbar";
 import { Palette } from "./components/Palette";
 import { Viewport } from "./components/Viewport";
 import { Inspector } from "./components/Inspector";
@@ -11,6 +12,19 @@ import { startCloudSync } from "./state/cloudSync";
 
 export default function App() {
   useShortcuts();
+  const [left, setLeft] = useState(true);
+  const [right, setRight] = useState(() => window.innerWidth >= 900);
+  // A window narrowed past the point where both panels fit keeps one: the
+  // shapes, which is the one a new design needs.
+  useEffect(() => {
+    const narrow = window.matchMedia?.("(max-width: 719px)");
+    if (!narrow) return;
+    const settle = () => {
+      if (narrow.matches && left) setRight(false);
+    };
+    narrow.addEventListener("change", settle);
+    return () => narrow.removeEventListener("change", settle);
+  }, [left]);
   const status = useAuth((s) => s.status);
 
   useEffect(() => {
@@ -28,14 +42,44 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen flex-col">
+    <div className="editor">
       <Toolbar />
-      <div className="flex min-h-0 flex-1">
-        <Palette />
+      <main className="workspace">
+        {left && <Palette />}
         <div className="min-w-0 flex-1">
           <Viewport />
         </div>
-        <Inspector />
+        {right && (
+          <aside className="inspector">
+            <h2>Inspector</h2>
+            <Inspector />
+          </aside>
+        )}
+      </main>
+      <div className="bottom-bar">
+        <button
+          aria-label="Toggle shapes"
+          title="Toggle shapes"
+          aria-expanded={left}
+          onClick={() => {
+            setLeft(!left);
+            if (!left && window.innerWidth < 720) setRight(false);
+          }}
+        >
+          <PanelLeft size={17} />
+        </button>
+        <StatusBar />
+        <button
+          aria-label="Toggle inspector"
+          title="Toggle inspector"
+          aria-expanded={right}
+          onClick={() => {
+            setRight(!right);
+            if (!right && window.innerWidth < 720) setLeft(false);
+          }}
+        >
+          <PanelRight size={17} />
+        </button>
       </div>
       <SketchDialog />
     </div>

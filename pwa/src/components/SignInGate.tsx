@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { APP_NAME } from "../constants/branding";
+import { CloudOff, Eye, EyeOff, Settings2 } from "lucide-react";
+import { ThemeToggle } from "./ThemeToggle";
+import { getServerUrl, setOfflineMode, setServerUrl } from "../lib/api";
+import { APP_NAME, APP_TAGLINE } from "../constants/branding";
 import { useAuth } from "../state/auth";
 import { ServerSettings } from "./ServerSettings";
 
@@ -16,7 +19,13 @@ export function SignInGate() {
   const [busy, setBusy] = useState(false);
   const [showServer, setShowServer] = useState(false);
   const [adminSecret, setAdminSecret] = useState("");
-  const [showAdminSecret, setShowAdminSecret] = useState(false);
+  const [mode, setMode] = useState<"login" | "invite" | "admin">("login");
+  const [visible, setVisible] = useState(false);
+  const changeMode = (next: typeof mode) => {
+    setMode(next);
+    setNotice(null);
+    setVisible(false);
+  };
   const [inviteCode, setInviteCode] = useState("");
 
   const canSubmit = username.trim().length >= 3 && password.length >= 8 && !busy;
@@ -28,13 +37,13 @@ export function SignInGate() {
         ? "Passwords need at least 8 characters."
         : null;
 
-  const submit = async (mode: "login" | "register") => {
+  const submit = async (action: "login" | "register") => {
     setBusy(true);
     setNotice(null);
     try {
-      await authenticate(mode, username.trim(), password, {
-        adminSecret: adminSecret.trim() || undefined,
-        inviteCode: inviteCode.trim() || undefined,
+      await authenticate(action, username.trim(), password, {
+        adminSecret: mode === "admin" ? adminSecret.trim() || undefined : undefined,
+        inviteCode: mode === "invite" ? inviteCode.trim() || undefined : undefined,
       });
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Sign-in failed.");
@@ -43,106 +52,155 @@ export function SignInGate() {
     }
   };
 
+  const login = mode === "login";
+  const heading = login ? "Sign in" : mode === "invite" ? "Create account" : "Set up admin account";
   return (
-    <div className="flex h-screen items-center justify-center bg-neutral-100">
-      <form
-        className="w-72 space-y-3 rounded-lg border border-neutral-200 bg-white p-6 shadow-sm"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (canSubmit) submit("login");
-        }}
-      >
-        <div className="flex items-center justify-center gap-2">
-          <img src="/icon.svg" alt="" className="h-8 w-8 rounded" />
-          <span className="text-lg font-bold">{APP_NAME}</span>
+    <main className="gate">
+      <section className="gate-art">
+        <div className="brand">
+          <img src="/icon.svg" alt="" />
+          {APP_NAME}
         </div>
-        <input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          placeholder="username"
-          autoComplete="username"
-          autoFocus
-          className="w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
-        />
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="password (8+ characters)"
-          autoComplete="current-password"
-          className="w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
-        />
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="w-full rounded bg-blue-600 px-2 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-40"
-        >
-          Sign in
-        </button>
-        <input
-          value={inviteCode}
-          onChange={(e) => setInviteCode(e.target.value)}
-          placeholder="invite code (to create an account)"
-          autoComplete="off"
-          spellCheck={false}
-          className="w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
-        />
-        <button
-          type="button"
-          onClick={() => submit("register")}
-          disabled={!canSubmit}
-          title="Paste the invite code you were sent, pick a password, and this creates your account"
-          className="w-full rounded border border-neutral-300 px-2 py-1.5 text-sm hover:bg-neutral-100 disabled:opacity-40"
-        >
-          Create account
-        </button>
-        {showAdminSecret ? (
-          <input
-            type="password"
-            value={adminSecret}
-            onChange={(e) => setAdminSecret(e.target.value)}
-            placeholder="admin setup secret"
-            autoComplete="off"
-            className="w-full rounded border border-neutral-300 px-2 py-1.5 text-sm"
-          />
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowAdminSecret(true)}
-            className="w-full text-center text-xs text-neutral-500 hover:text-neutral-800"
+        <p>{APP_TAGLINE}</p>
+      </section>
+      <section className="gate-content">
+        <ThemeToggle />
+        <div className="gate-inner">
+          <h1>{heading}</h1>
+          <p className="text-neutral-500">
+            {login
+              ? "Open your projects and continue modeling."
+              : mode === "invite"
+                ? "Use the username and invite code you received."
+                : "Use the admin username configured on your server."}
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (canSubmit) void submit(login ? "login" : "register");
+            }}
           >
-            Setting up the admin account?
-          </button>
-        )}
-        {unreachable && (
-          <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">
-            The server is not answering, so signing in is not possible right now.
-            It is retried automatically.
-            <button
-              type="button"
-              onClick={() => void init()}
-              className="ml-2 rounded border border-amber-400 px-1.5 py-0.5 hover:bg-amber-100"
-            >
-              Try now
+            <label>
+              Username
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                autoFocus
+                required
+              />
+            </label>
+            <div className="relative">
+              <label>
+                Password
+                <input
+                  type={visible ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={login ? "current-password" : "new-password"}
+                  required
+                />
+              </label>
+              <button
+                type="button"
+                className="password-toggle"
+                aria-label={visible ? "Hide password" : "Show password"}
+                onClick={() => setVisible(!visible)}
+              >
+                {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
+            </div>
+            {mode === "invite" && (
+              <label>
+                Invite code
+                <input
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                />
+              </label>
+            )}
+            {mode === "admin" && (
+              <label>
+                Admin setup secret (if configured)
+                <input
+                  type="password"
+                  value={adminSecret}
+                  onChange={(e) => setAdminSecret(e.target.value)}
+                  autoComplete="off"
+                />
+              </label>
+            )}
+            {hint && <p className="text-sm text-neutral-500">{hint}</p>}
+            {notice && (
+              <p role="alert" className="text-sm text-red-600">
+                {notice}
+              </p>
+            )}
+            {unreachable && (
+              <div role="status" className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+                Server unavailable. Retrying automatically.{" "}
+                <button type="button" className="underline" onClick={() => void init()}>
+                  Try now
+                </button>
+              </div>
+            )}
+            <button type="submit" className="gate-submit" disabled={!canSubmit}>
+              {busy ? "Please wait…" : heading}
             </button>
+          </form>
+          <p className="text-center text-sm text-neutral-600">
+            {login && "Have an invite? "}
+            <button
+              className="underline underline-offset-4"
+              onClick={() => changeMode(login ? "invite" : "login")}
+            >
+              {login ? "Create account" : "Back to sign in"}
+            </button>
+          </p>
+          <div className="gate-links">
+            <button aria-expanded={showServer} onClick={() => setShowServer(!showServer)}>
+              <Settings2 size={18} /> Server settings
+            </button>
+            {showServer ? (
+              <ServerSettings onDone={() => setShowServer(false)} />
+            ) : (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  // Working offline forgets the server. Where one was typed
+                  // in by hand (the iPad app), a stray tap should not cost
+                  // retyping it.
+                  const server = getServerUrl();
+                  if (
+                    server &&
+                    !confirm(`Work offline? This forgets the server address (${server}). You can add it again under Server settings.`)
+                  ) {
+                    return;
+                  }
+                  setServerUrl(null);
+                  setOfflineMode(true);
+                  void init();
+                }}
+              >
+                <CloudOff size={18} /> Work offline
+              </button>
+            )}
           </div>
-        )}
-        {hint && <p className="text-xs text-neutral-500">{hint}</p>}
-        {notice && <p className="text-xs text-red-600">{notice}</p>}
-        {showServer ? (
-          <div className="border-t border-neutral-200 pt-3">
-            <ServerSettings onDone={() => setShowServer(false)} />
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowServer(true)}
-            className="w-full text-center text-xs text-neutral-500 hover:text-neutral-800"
-          >
-            Change server or work offline
-          </button>
-        )}
-      </form>
-    </div>
+          {login && (
+            <button
+              className="block mx-auto text-xs text-neutral-500 underline underline-offset-4"
+              onClick={() => changeMode("admin")}
+            >
+              Set up admin account
+            </button>
+          )}
+        </div>
+      </section>
+    </main>
   );
 }
