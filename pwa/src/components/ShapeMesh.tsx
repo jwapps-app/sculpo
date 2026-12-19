@@ -7,6 +7,7 @@ import { useManifoldLoaded } from "../lib/manifold";
 import { workplaneFromHit } from "../lib/workplane";
 import { worldNormal } from "../lib/transform";
 import { gizmoState } from "../lib/gizmoState";
+import { HOLE_COLOR, SELECTED_EDGE, SELECTED_GLOW, SURFACE } from "../constants/ui";
 import { useScene } from "../state/store";
 
 // Shared by shapes and groups: while the workplane tool is armed, a click on
@@ -52,22 +53,84 @@ export function handleMeshClick(e: ThreeEvent<MouseEvent>, nodeId: string) {
 export const EDGE_VERTEX_LIMIT = 60_000;
 export const EDGE_ANGLE = 30;
 
+const OUTLINE_PX = 2.25;
+
+// The outline is the shape drawn again inside-out, pushed outwards on screen
+// by a fixed number of pixels, so only a rim shows past the shape itself. It
+// keeps its width at any zoom and needs no second render pass.
+const outlineMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    color: { value: new THREE.Color(SELECTED_EDGE) },
+    width: { value: OUTLINE_PX },
+    resolution: { value: new THREE.Vector2(1, 1) },
+  },
+  vertexShader: `
+    uniform float width;
+    uniform vec2 resolution;
+    void main() {
+      vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      vec3 n = normalize(normalMatrix * normal);
+      vec2 dir = (projectionMatrix * vec4(n, 0.0)).xy;
+      float len = length(dir);
+      if (len > 1e-6) clip.xy += (dir / len) * (2.0 * width / resolution) * clip.w;
+      gl_Position = clip;
+    }`,
+  fragmentShader: `
+    uniform vec3 color;
+    void main() {
+      gl_FragColor = vec4(color, 1.0);
+      #include <colorspace_fragment>
+    }`,
+  side: THREE.BackSide,
+});
+
+export function SelectionOutline({ geometry }: { geometry: THREE.BufferGeometry }) {
+  if (!geometry.getAttribute("normal")) return null;
+  return (
+    <mesh
+      geometry={geometry}
+      material={outlineMaterial}
+      raycast={() => null}
+      onBeforeRender={(renderer) => {
+        renderer.getDrawingBufferSize(outlineMaterial.uniforms.resolution.value);
+        outlineMaterial.uniforms.width.value = OUTLINE_PX * renderer.getPixelRatio();
+      }}
+    />
+  );
+}
+
+// Edges are drawn in a darker shade of the surface they sit on, so a model
+// reads as one lit object and not as a line drawing filled with colour.
+const EDGE_SHADE = 0.42;
+
 export function MeshEdges({
   geometry,
+  color,
   faded = false,
+  selected = false,
 }: {
   geometry: THREE.BufferGeometry;
+  color: string;
   faded?: boolean;
+  selected?: boolean;
 }) {
   const edges = useMemo(() => {
     if (geometry.getAttribute("position").count > EDGE_VERTEX_LIMIT) return null;
     return new THREE.EdgesGeometry(geometry, EDGE_ANGLE);
   }, [geometry]);
   useEffect(() => () => edges?.dispose(), [edges]);
+  const shade = useMemo(
+    () => (selected ? SELECTED_EDGE : `#${new THREE.Color(color).multiplyScalar(EDGE_SHADE).getHexString()}`),
+    [color, selected],
+  );
   if (!edges) return null;
   return (
     <lineSegments geometry={edges} raycast={() => null}>
-      <lineBasicMaterial color="#1c1c1c" transparent opacity={faded ? 0.12 : 0.75} />
+      <lineBasicMaterial
+        color={shade}
+        transparent
+        opacity={faded ? 0.14 : selected ? 0.95 : 0.6}
+      />
     </lineSegments>
   );
 }
@@ -134,16 +197,22 @@ export function ShapeMesh({ node, dimmed = false }: { node: ShapeNode; dimmed?: 
       }
     >
       <meshStandardMaterial
-        color={isHole ? "#9aa0a6" : node.color}
+        color={isHole ? HOLE_COLOR : node.color}
         transparent={isHole || dimmed || !!node.transparent}
         opacity={dimmed ? 0.15 : isHole ? 0.4 : node.transparent ? 0.45 : 1}
-        emissive={selected && !dimmed ? "#2a6cd4" : "#000000"}
-        emissiveIntensity={selected && !dimmed ? 0.35 : 0}
-        roughness={0.65}
-        metalness={0.05}
+        emissive={selected && !dimmed ? SELECTED_EDGE : "#000000"}
+        emissiveIntensity={selected && !dimmed ? SELECTED_GLOW : 0}
+        roughness={SURFACE.roughness}
+        metalness={SURFACE.metalness}
         side={THREE.DoubleSide}
       />
-      <MeshEdges geometry={geometry} faded={dimmed || isHole} />
+      <MeshEdges
+        geometry={geometry}
+        color={isHole ? HOLE_COLOR : node.color}
+        faded={dimmed || isHole}
+        selected={selected && !dimmed}
+      />
+      {selected && !dimmed && <SelectionOutline geometry={geometry} />}
     </mesh>
   );
 }

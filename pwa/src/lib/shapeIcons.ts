@@ -1,13 +1,17 @@
 import * as THREE from "three";
 import type { PrimitiveKind, ShapeNode } from "../types/scene";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { buildGeometry, DEFAULT_PARAMS, PALETTE_COLORS } from "./primitives";
 
 // Palette icons are real renders of each primitive's geometry, generated once
 // at startup with a small shared offscreen renderer.
 
-const SIZE = 96; // rendered at 2x for crisp display at 48px
+const SIZE = 144; // rendered at 3x for crisp display at 48px
 const cache = new Map<PrimitiveKind, string>();
 let renderer: THREE.WebGLRenderer | null = null;
+// The studio the icons are lit by: reflected light is what gives a small
+// render its sheen. Made with the renderer and released with it.
+let studio: THREE.Texture | null = null;
 
 // Flat-profile shapes read better nearly face-on than from the default iso.
 const ICON_VIEW: Partial<Record<PrimitiveKind, THREE.Vector3>> = {
@@ -32,6 +36,8 @@ export function fallbackIcon(kind: PrimitiveKind, label: string): string {
  *  images and never re-rendered, so it has nothing left to do. */
 export function releaseIconRenderer() {
   if (!renderer) return;
+  studio?.dispose();
+  studio = null;
   renderer.dispose();
   renderer.forceContextLoss();
   renderer = null;
@@ -55,6 +61,13 @@ export function shapeIcon(kind: PrimitiveKind): string {
         preserveDrawingBuffer: true,
       });
       r.setSize(SIZE, SIZE);
+      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.toneMappingExposure = 1.15;
+      const pmrem = new THREE.PMREMGenerator(r);
+      const room = new RoomEnvironment();
+      studio = pmrem.fromScene(room, 0.04).texture;
+      room.dispose();
+      pmrem.dispose();
       return r;
     })();
   } catch (err) {
@@ -65,20 +78,22 @@ export function shapeIcon(kind: PrimitiveKind): string {
   }
 
   const scene = new THREE.Scene();
-  scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-  const key = new THREE.DirectionalLight(0xffffff, 1.6);
-  key.position.set(60, -40, 80);
+  scene.environment = studio;
+  scene.environmentIntensity = 0.55;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c2d6, 0.75));
+  const key = new THREE.DirectionalLight(0xffffff, 2.1);
+  key.position.set(-30, -60, 90);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.5);
-  fill.position.set(-50, 60, 30);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.45);
+  fill.position.set(70, 30, 20);
   scene.add(fill);
 
   const mesh = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({
       color: PALETTE_COLORS[kind],
-      roughness: 0.6,
-      metalness: 0.05,
+      roughness: 0.34,
+      metalness: 0.04,
     }),
   );
   // The letter lies flat on the workplane in the scene; stand it up in the

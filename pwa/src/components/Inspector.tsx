@@ -1,6 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import { Link2, MousePointer2, Unlink2 } from "lucide-react";
+import {
+  Box,
+  Boxes,
+  Eye,
+  Layers,
+  Link2,
+  Lock,
+  LockOpen,
+  MousePointer2,
+  Unlink2,
+  type LucideIcon,
+} from "lucide-react";
 import { AXIS_COLORS } from "../constants/ui";
 import { sceneApi } from "../lib/sceneApi";
 import { FONT_NAMES, roundingSpec } from "../lib/primitives";
@@ -15,7 +26,20 @@ import {
 } from "../lib/units";
 import type { ShapeNode, Vec3 } from "../types/scene";
 import { isGroup, nodeRole } from "../types/scene";
+import { firstSolidColor } from "../lib/csg";
 import { useScene } from "../state/store";
+
+/** A number box with its unit written inside it, so a value never has to be
+ *  read against a heading further up. Without a unit it is the bare input. */
+function UnitField({ unit, children }: { unit?: string; children: ReactNode }) {
+  if (!unit) return <>{children}</>;
+  return (
+    <div className="unit-field">
+      {children}
+      <small aria-hidden="true">{unit}</small>
+    </div>
+  );
+}
 
 function NumberField({
   label,
@@ -23,12 +47,14 @@ function NumberField({
   onCommit,
   step = 1,
   labelColor,
+  unit,
 }: {
   label: string;
   value: number;
   onCommit: (v: number) => void;
   step?: number;
   labelColor?: string;
+  unit?: string;
 }) {
   return (
     <label className="flex items-center justify-between gap-2 text-sm">
@@ -38,16 +64,18 @@ function NumberField({
       >
         {label}
       </span>
-      <input
-        type="number"
-        step={step}
-        value={Number(value.toFixed(3))}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          if (Number.isFinite(v)) onCommit(v);
-        }}
-        className="w-20 rounded border border-neutral-300 px-1.5 py-0.5 text-right text-sm"
-      />
+      <UnitField unit={unit}>
+        <input
+          type="number"
+          step={step}
+          value={Number(value.toFixed(3))}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            if (Number.isFinite(v)) onCommit(v);
+          }}
+          className="w-20 rounded border border-neutral-300 px-1.5 py-0.5 text-right text-sm"
+        />
+      </UnitField>
     </label>
   );
 }
@@ -59,11 +87,13 @@ function VecFields({
   step,
   toDisplay = (v) => v,
   fromDisplay = (v) => v,
+  unit,
 }: {
   title: string;
   value: Vec3;
   onCommit: (v: Vec3) => void;
   step?: number;
+  unit?: string;
   toDisplay?: (v: number) => number;
   fromDisplay?: (v: number) => number;
 }) {
@@ -77,6 +107,7 @@ function VecFields({
           label={axis}
           labelColor={AXIS_COLORS[i]}
           step={step}
+          unit={unit}
           value={toDisplay(value[i])}
           onCommit={(v) => {
             const next = [...value] as Vec3;
@@ -178,7 +209,7 @@ function SizeFields({ ids, units }: { ids: string[]; units: Units }) {
 
   return (
     <details open className="space-y-1" data-dims={dims ? dims.map((v) => v.toFixed(3)).join(",") : ""}>
-      <summary>Dimensions ({units})</summary>
+      <summary>Dimensions</summary>
       <div className="section-action">
         <button
           onClick={toggleLock}
@@ -201,6 +232,7 @@ function SizeFields({ ids, units }: { ids: string[]; units: Units }) {
           label={label}
           labelColor={AXIS_COLORS[i]}
           step={units === "in" ? 0.125 : 1}
+          unit={units}
           value={dims ? mmToDisplay(dims[i], units) : 0}
           onCommit={(v) => resize(i as 0 | 1 | 2, v)}
         />
@@ -221,12 +253,14 @@ function DraftNumberField({
   onCommit,
   step = 1,
   labelColor,
+  unit,
 }: {
   label: string;
   value: number;
   onCommit: (v: number) => void;
   step?: number;
   labelColor?: string;
+  unit?: string;
 }) {
   const shown = Number(value.toFixed(3));
   const [draft, setDraft] = useState<string | null>(null);
@@ -244,18 +278,20 @@ function DraftNumberField({
       >
         {label}
       </span>
-      <input
-        type="number"
-        step={step}
-        value={draft ?? shown}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") setDraft(null);
-        }}
-        className="w-20 rounded border border-neutral-300 px-1.5 py-0.5 text-right text-sm"
-      />
+      <UnitField unit={unit}>
+        <input
+          type="number"
+          step={step}
+          value={draft ?? shown}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") setDraft(null);
+          }}
+          className="w-20 rounded border border-neutral-300 px-1.5 py-0.5 text-right text-sm"
+        />
+      </UnitField>
     </label>
   );
 }
@@ -563,21 +599,43 @@ function RotateControl() {
 function LockedNote() {
   return (
     <p className="rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
-      Locked — unlock below to edit.
+      Locked — unlock with the padlock above to edit.
     </p>
   );
 }
 
-function LockHideRow() {
+/** What is selected, with the two things done to a selection as a whole:
+ *  locking it and hiding it. It sits outside the fields a lock disables, so
+ *  a locked shape can always be unlocked. */
+function SelectionHeader({ icon: Icon, title }: { icon: LucideIcon; title: string }) {
   const toggleLockSelected = useScene((s) => s.toggleLockSelected);
   const hideSelected = useScene((s) => s.hideSelected);
-  const toggleTransparentSelected = useScene((s) => s.toggleTransparentSelected);
-  const selection = useScene((s) => s.selection);
-  const nodes = useScene((s) => s.project.nodes);
-  const anyLocked = selection.some((id) => nodes[id]?.locked);
-  const anyTransparent = selection.some((id) => nodes[id]?.transparent);
+  const anyLocked = useScene((s) => s.selection.some((id) => s.project.nodes[id]?.locked));
   return (
-    <>
+    <div className="selection-head">
+      <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+      <strong>{title}</strong>
+      <button
+        onClick={toggleLockSelected}
+        aria-pressed={anyLocked}
+        aria-label={anyLocked ? "Unlock" : "Lock"}
+        title={anyLocked ? "Unlock" : "Lock — keep it from being moved, edited or deleted"}
+      >
+        {anyLocked ? <Lock size={16} /> : <LockOpen size={16} />}
+      </button>
+      <button onClick={hideSelected} aria-label="Hide" title="Hide">
+        <Eye size={16} />
+      </button>
+    </div>
+  );
+}
+
+function TransparentRow() {
+  const toggleTransparentSelected = useScene((s) => s.toggleTransparentSelected);
+  const anyTransparent = useScene((s) =>
+    s.selection.some((id) => s.project.nodes[id]?.transparent),
+  );
+  return (
     <button
       onClick={toggleTransparentSelected}
       title="See-through, for checking internal fits (display only)"
@@ -589,25 +647,6 @@ function LockHideRow() {
     >
       {anyTransparent ? "Transparent: on" : "Transparent"}
     </button>
-    <div className="flex gap-1">
-      <button
-        onClick={toggleLockSelected}
-        className={`flex-1 rounded border px-2 py-1 text-xs ${
-          anyLocked
-            ? "border-neutral-700 bg-neutral-800 text-white"
-            : "border-neutral-300 hover:bg-neutral-100"
-        }`}
-      >
-        {anyLocked ? "Unlock" : "Lock"}
-      </button>
-      <button
-        onClick={hideSelected}
-        className="flex-1 rounded border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-100"
-      >
-        Hide
-      </button>
-    </div>
-    </>
   );
 }
 
@@ -663,6 +702,14 @@ function AlignPanel() {
   );
 }
 
+// How each kind is named in the header; the rest read well enough as they are.
+const KIND_LABELS: Partial<Record<ShapeNode["kind"], string>> = {
+  hemisphere: "Half sphere",
+  mesh: "Imported mesh",
+  revolve: "Revolved sketch",
+  sketch: "Extruded sketch",
+};
+
 export function Inspector() {
   const selection = useScene((s) => s.selection);
   const nodes = useScene((s) => s.project.nodes);
@@ -688,15 +735,13 @@ export function Inspector() {
   if (selected.length > 1) {
     return (
       <div className="flex w-56 flex-col gap-4 overflow-y-auto border-l border-neutral-200 bg-white p-3">
-        <div className="text-sm text-neutral-500">
-          {selected.length} objects selected
-        </div>
+        <SelectionHeader icon={Layers} title={`${selected.length} objects selected`} />
         <fieldset disabled={selected.every((n) => n.locked)} className="contents">
           <SizeFields ids={selection} units={units} />
           <AlignPanel />
           <FlipRow />
         </fieldset>
-        <LockHideRow />
+        <TransparentRow />
       </div>
     );
   }
@@ -704,12 +749,16 @@ export function Inspector() {
   if (isGroup(selected[0])) {
     const group = selected[0];
     const holeGroup = nodeRole(group, nodes) === "hole";
+    // With no colour of its own a group takes its first solid's, which is
+    // what the swatch shows: the colour on screen, not a stand-in grey.
+    const groupColor = group.color ?? firstSolidColor(group, nodes);
     return (
       <div className="flex w-56 flex-col gap-4 overflow-y-auto border-l border-neutral-200 bg-white p-3">
         <div>
-          <div className="text-sm font-semibold">
-            {holeGroup ? "Hole group" : "Group"} · {group.childIds.length} children
-          </div>
+          <SelectionHeader icon={Boxes} title={holeGroup ? "Hole group" : "Group"} />
+          <p className="selection-sub">
+            {group.childIds.length} {group.childIds.length === 1 ? "shape" : "shapes"} inside
+          </p>
           {holeGroup && (
             <p className="mt-1 text-[11px] leading-snug text-neutral-500">
               These holes act as one. Group it with a solid to cut them all at once.
@@ -722,9 +771,10 @@ export function Inspector() {
         <label className="flex items-center justify-between gap-2 text-sm">
           <span className="text-neutral-500">Color</span>
           <span className="flex items-center gap-1">
+            <code className="color-code">{groupColor.toUpperCase()}</code>
             <input
               type="color"
-              value={group.color ?? "#b0b0b0"}
+              value={groupColor}
               onChange={(e) =>
                 setNodeColor(group.id, e.target.value)
               }
@@ -733,7 +783,12 @@ export function Inspector() {
             <button
               onClick={() => setNodeColor(group.id, undefined)}
               title="Inherit from the first solid inside"
-              className="rounded border border-neutral-300 px-1.5 py-1 text-xs hover:bg-neutral-100"
+              aria-pressed={group.color === undefined}
+              className={`rounded border px-1.5 py-1 text-xs ${
+                group.color === undefined
+                  ? "border-neutral-700 bg-neutral-800 text-white"
+                  : "border-neutral-300 hover:bg-neutral-100"
+              }`}
             >
               Auto
             </button>
@@ -742,7 +797,8 @@ export function Inspector() {
         )}
         <SizeFields ids={[group.id]} units={units} />
         <VecFields
-          title={`Position (${units})`}
+          title="Position"
+          unit={units}
           value={group.position}
           step={units === "in" ? 0.125 : 1}
           toDisplay={(v) => mmToDisplay(v, units)}
@@ -758,7 +814,7 @@ export function Inspector() {
         />
         <FlipRow />
         </fieldset>
-        <LockHideRow />
+        <TransparentRow />
         <p className="text-xs text-neutral-400">
           Double-click to edit the shapes inside; ⇧⌘G to ungroup.
         </p>
@@ -770,10 +826,13 @@ export function Inspector() {
 
   return (
     <div className="flex w-56 flex-col gap-4 overflow-y-auto border-l border-neutral-200 bg-white p-3">
-      {node.locked && <LockedNote />}
+      <div>
+        <SelectionHeader icon={Box} title={KIND_LABELS[node.kind] ?? node.kind} />
+        {node.locked && <LockedNote />}
+      </div>
       <fieldset disabled={!!node.locked} className="contents">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold capitalize">{node.kind}</span>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-neutral-500">Type</span>
         <div className="flex overflow-hidden rounded-md border border-neutral-300 text-xs">
           {(["solid", "hole"] as const).map((role) => (
             <button
@@ -793,17 +852,21 @@ export function Inspector() {
 
       <label className="flex items-center justify-between gap-2 text-sm">
         <span className="text-neutral-500">Color</span>
-        <input
-          type="color"
-          value={node.color}
-          onChange={(e) => updateShape(node.id, { color: e.target.value })}
-          className="h-7 w-14 cursor-pointer rounded border border-neutral-300"
-        />
+        <span className="flex items-center gap-1">
+          <code className="color-code">{node.color.toUpperCase()}</code>
+          <input
+            type="color"
+            value={node.color}
+            onChange={(e) => updateShape(node.id, { color: e.target.value })}
+            className="h-7 w-14 cursor-pointer rounded border border-neutral-300"
+          />
+        </span>
       </label>
 
       <SizeFields ids={[node.id]} units={units} />
       <VecFields
-        title={`Position (${units})`}
+        title="Position"
+        unit={units}
         value={node.position}
         step={units === "in" ? 0.125 : 1}
         toDisplay={(v) => mmToDisplay(v, units)}
@@ -829,7 +892,7 @@ export function Inspector() {
       )}
       <FlipRow />
       </fieldset>
-      <LockHideRow />
+      <TransparentRow />
     </div>
   );
 }
