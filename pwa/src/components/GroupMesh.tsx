@@ -53,6 +53,7 @@ export function GroupMesh({ node, dimmed = false }: { node: GroupNode; dimmed?: 
 
   return (
     <mesh
+      castShadow={!isHole && !dimmed && !node.transparent}
       name={node.id}
       userData={dimmed ? {} : { nodeId: node.id }}
       geometry={geometry}

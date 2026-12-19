@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlignStartVertical,
   ArrowDownToLine,
@@ -16,12 +16,13 @@ import {
   LockOpen,
   Magnet,
   Move,
-  Printer,
+  Download,
   RotateCw,
   Ruler,
   Save,
   Scaling,
-  Settings2,
+  ChevronDown,
+  Ellipsis,
   Trash2,
   Undo2,
   Redo2,
@@ -31,7 +32,7 @@ import {
   Radius,
 } from "lucide-react";
 import { APP_NAME } from "../constants/branding";
-import { useCoarsePointer } from "../lib/pointer";
+import { ThemeToggle } from "./ThemeToggle";
 import { useEngineStatus } from "../lib/manifold";
 import { AXIS_COLORS } from "../constants/ui";
 import { SNAP_STEPS } from "../lib/units";
@@ -65,36 +66,28 @@ function IconButton({
   icon: Icon,
   active,
   disabled,
-  accent,
-  showLabel,
+  showLabel = true,
 }: {
   label: string;
-  // Hover text, when it should say more than the label (a shortcut hint).
   title?: string;
   onClick: () => void;
   icon: typeof Move;
   active?: boolean;
   disabled?: boolean;
-  accent?: boolean;
-  // Spell the label out on touch, where there is no hover to reveal it.
   showLabel?: boolean;
 }) {
+  const short = label.split(" (")[0].split(" —")[0].split(" /")[0];
   return (
     <button
       onClick={onClick}
       title={title ?? label}
-      aria-label={label}
+      aria-label={short}
+      aria-pressed={active}
       disabled={disabled}
-      className={`inline-flex items-center gap-1 rounded-md p-1.5 ${
-        accent
-          ? "bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40"
-          : active
-            ? "bg-neutral-800 text-white"
-            : "text-neutral-700 hover:bg-neutral-200 disabled:opacity-30"
-      }`}
+      className="tool"
     >
       <Icon size={17} strokeWidth={1.8} />
-      {showLabel && <span className="touch-label text-xs font-medium">{label}</span>}
+      {showLabel && <span>{short}</span>}
     </button>
   );
 }
@@ -109,7 +102,7 @@ function Popover({ children, onClose }: { children: React.ReactNode; onClose: ()
   return (
     <>
       <div className="fixed inset-0 z-10" onClick={onClose} />
-      <div className="absolute right-0 top-full z-20 mt-1 rounded-md border border-neutral-200 bg-white p-2 shadow-lg">
+      <div className="tool-menu absolute right-0 top-full z-20 mt-1 rounded-md border border-neutral-200 bg-white p-2 shadow-lg">
         {children}
       </div>
     </>
@@ -137,14 +130,6 @@ function EngineWarning() {
 export function Toolbar() {
   const mode = useScene((s) => s.transformMode);
   const setMode = useScene((s) => s.setTransformMode);
-  const snap = useScene((s) => s.snap);
-  const setSnap = useScene((s) => s.setSnap);
-  const snapStep = useScene((s) => s.snapStep);
-  const setSnapStep = useScene((s) => s.setSnapStep);
-  const units = useScene((s) => s.units);
-  const setUnits = useScene((s) => s.setUnits);
-  const bed = useScene((s) => s.bed);
-  const setBed = useScene((s) => s.setBed);
   const workplaneArmed = useScene((s) => s.workplaneArmed);
   const workplaneSet = useScene((s) => s.workplane !== null);
   const setWorkplaneArmed = useScene((s) => s.setWorkplaneArmed);
@@ -180,12 +165,19 @@ export function Toolbar() {
   const fileInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState<{ name: string; cancel: () => void } | null>(null);
-  const [menu, setMenu] = useState<"mirror" | "export" | "grid" | "file" | null>(null);
-  // A finger needs room a cursor does not, and the toolbar has none to spare.
-  // On touch the settings and file groups fold into menus so what is left
-  // fits one row — and the dropdowns, cramped down to fit inline, get to be a
-  // comfortable size inside the menu.
-  const touch = useCoarsePointer();
+  const [menu, setMenu] = useState<"mirror" | "export" | "more" | "file" | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    // Ahead of the scene's shortcuts, and the only one to hear it: Escape
+    // with a menu open closes the menu, and leaves the selection alone.
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
+      setMenu(null);
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [menu]);
 
   const hasSelection = selection.length > 0;
   const canGroup = selection.length >= 2;
@@ -240,72 +232,14 @@ export function Toolbar() {
     }
   };
 
-  // Sized for the surface they land on: squeezed onto the bar with a cursor,
-  // full width inside the menu on touch.
-  const selectClass = touch
-    ? "w-full rounded border border-neutral-300 px-2 py-2 text-sm text-neutral-700"
-    : "rounded border border-neutral-300 px-0.5 py-0.5 text-xs text-neutral-600";
-
-  const SETTINGS = [
-    {
-      label: "Snap grid",
-      node: (
-        <select
-          value={snapStep}
-          onChange={(e) => setSnapStep(Number(e.target.value))}
-          title={`Snap grid size (${units})`}
-          className={selectClass}
-        >
-          {SNAP_STEPS[units].map(({ value, label }) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      ),
-    },
-    {
-      label: "Units",
-      node: (
-        <select
-          value={units}
-          onChange={(e) => setUnits(e.target.value as "mm" | "in")}
-          title="Measurement units"
-          className={selectClass}
-        >
-          <option value="mm">mm</option>
-          <option value="in">in</option>
-        </select>
-      ),
-    },
-    {
-      label: "Build plate",
-      node: (
-        <select
-          value={bed ? `${bed[0]}x${bed[1]}` : ""}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (!v) return setBed(null);
-            const [w, d] = v.split("x").map(Number);
-            setBed([w, d]);
-          }}
-          title="Build plate — show your printer's footprint"
-          className={selectClass}
-        >
-          <option value="">No plate</option>
-          {BED_PRESETS.map((b) => (
-            <option key={b.label} value={`${b.size[0]}x${b.size[1]}`}>
-              {b.label}
-            </option>
-          ))}
-        </select>
-      ),
-    },
-  ];
-
   const FILE_ACTIONS = [
     { icon: FilePlus2, label: "New project", onClick: onNewProject },
-    { icon: FileUp, label: "Import STL / OBJ / SVG", onClick: () => importInput.current?.click() },
+    {
+      icon: FileUp,
+      label: "Import STL / OBJ / SVG",
+      disabled: !!importing,
+      onClick: () => importInput.current?.click(),
+    },
     { icon: FolderOpen, label: "Open project file", onClick: () => fileInput.current?.click() },
     {
       icon: Save,
@@ -315,191 +249,30 @@ export function Toolbar() {
   ];
 
   return (
-    <header className="flex items-center gap-0.5 border-b border-neutral-200 bg-white px-3 py-1">
-      <img
-        src="/icon.svg"
-        alt=""
-        title={`${APP_NAME} build ${__BUILD_ID__}`}
-        className="mr-1.5 h-5 w-5 rounded"
-      />
-      {!touch && (
-        <span className="text-sm font-bold" title={`Build ${__BUILD_ID__}`}>
-          {APP_NAME}
-        </span>
-      )}
-      <EngineWarning />
-      <input
-        key={projectId}
-        defaultValue={projectName}
-        onBlur={(e) => setProjectName(e.target.value.trim() || "Untitled")}
-        title="Project name"
-        className="mx-2 w-28 rounded border border-transparent px-1.5 py-0.5 text-sm text-neutral-600 hover:border-neutral-300 focus:border-neutral-400 focus:outline-none"
-      />
-
-      {MODES.map(({ mode: m, label, key, icon }) => (
-        <IconButton
-          key={m}
-          icon={icon}
-          active={mode === m}
-          onClick={() => setMode(m)}
-          label={label}
-          title={`${label} (${key})`}
-          showLabel
-        />
-      ))}
-
-      <Divider />
-
-      <IconButton icon={Magnet} active={snap} onClick={() => setSnap(!snap)} label="Snap to grid" />
-      {touch ? (
-        <div className="relative">
-          <IconButton
-            icon={Settings2}
-            active={menu === "grid"}
-            onClick={() => setMenu(menu === "grid" ? null : "grid")}
-            label="Grid, units and build plate"
-          />
-          {menu === "grid" && (
-            <Popover onClose={() => setMenu(null)}>
-              <div className="w-60 space-y-3">
-                {SETTINGS.map(({ label, node }) => (
-                  <label key={label} className="block">
-                    <span className="mb-1 block text-xs font-medium text-neutral-500">
-                      {label}
-                    </span>
-                    {node}
-                  </label>
-                ))}
-              </div>
-            </Popover>
-          )}
+    <header className="editor-header">
+      <div className="project-bar">
+        <div className="brand" title={`${APP_NAME} build ${__BUILD_ID__}`}>
+          <img src="/icon.svg" alt="" />
+          <span>{APP_NAME}</span>
         </div>
-      ) : (
-        SETTINGS.map(({ label, node }) => <Fragment key={label}>{node}</Fragment>)
-      )}
-
-      <IconButton
-        icon={Layers}
-        active={workplaneArmed || workplaneSet}
-        onClick={() => setWorkplaneArmed(!workplaneArmed)}
-        label="Workplane (W) — click a face to build on it; empty space resets"
-      />
-      <IconButton
-        icon={Hand}
-        active={cruiseMode}
-        onClick={() => setCruiseMode(!cruiseMode)}
-        label="Cruise (C) — drag a shape along other surfaces to place it"
-      />
-      <IconButton
-        icon={Ruler}
-        active={measureMode}
-        onClick={() => setMeasureMode(!measureMode)}
-        label="Measure (M) — click two points; corners and midpoints snap"
-      />
-      <IconButton
-        icon={Frame}
-        active={rulerOn}
-        onClick={toggleRuler}
-        label="Ruler — drop a datum; the selection shows live sizes and offsets"
-      />
-
-      <Divider />
-
-      <IconButton icon={Undo2} onClick={undo} label="Undo (⌘Z)" />
-      <IconButton icon={Redo2} onClick={redo} label="Redo (⇧⌘Z)" />
-
-      <Divider />
-
-      <IconButton icon={GroupIcon} onClick={groupSelected} disabled={!canGroup} label="Group (⌘G)" />
-      <IconButton
-        icon={UngroupIcon}
-        onClick={ungroupSelected}
-        disabled={!canUngroup}
-        label="Ungroup (⇧⌘G)"
-      />
-
-      <IconButton
-        icon={AlignStartVertical}
-        onClick={() => setAlignMode(!alignMode)}
-        disabled={selection.length < 2 && !alignMode}
-        active={alignMode}
-        label="Align (L) — click a shape to align to it, then a colored dot"
-      />
-      <IconButton
-        icon={Radius}
-        onClick={() => setFilletMode(!filletMode)}
-        active={filletMode}
-        label="Round edges (E) — click any edge to round it"
-      />
-
-      <div className="relative">
-        <IconButton
-          icon={FlipHorizontal2}
-          onClick={() => setMenu(menu === "mirror" ? null : "mirror")}
-          disabled={!hasSelection}
-          active={menu === "mirror"}
-          label="Mirror / flip selection"
-        />
-        {menu === "mirror" && (
-          <Popover onClose={() => setMenu(null)}>
-            <div className="flex gap-1">
-              {AXES.map((axis, i) => (
-                <button
-                  key={axis}
-                  onClick={() => mirrorSelected(i as 0 | 1 | 2)}
-                  className="w-10 rounded border border-neutral-300 px-1 py-1 text-xs font-bold hover:bg-neutral-100"
-                  style={{ color: AXIS_COLORS[i] }}
-                >
-                  {axis}
-                </button>
-              ))}
-            </div>
-          </Popover>
-        )}
-      </div>
-
-      <Divider />
-
-      <IconButton
-        icon={Copy}
-        onClick={duplicateSelected}
-        disabled={!hasSelection}
-        label="Duplicate (⌘D) — repeat after moving a copy to make a pattern"
-      />
-      <IconButton
-        icon={ArrowDownToLine}
-        onClick={dropSelectedToWorkplane}
-        disabled={!hasSelection}
-        label="Drop to workplane (D) — seat the selection on the plane"
-      />
-      <IconButton icon={Trash2} onClick={deleteSelected} disabled={!hasSelection} label="Delete (⌫)" />
-      <IconButton
-        icon={anyLocked ? LockOpen : Lock}
-        onClick={toggleLockSelected}
-        disabled={!hasSelection}
-        label={anyLocked ? "Unlock selection" : "Lock selection"}
-      />
-      <IconButton icon={EyeOff} onClick={hideSelected} disabled={!hasSelection} label="Hide selection" />
-      <IconButton icon={Eye} onClick={showAll} disabled={!anyHidden} label="Show all hidden objects" />
-
-      {/* Pushes the file actions to the right edge. On touch the toolbar wraps,
-          where a greedy spacer would swallow a whole row — see index.css. */}
-      <div className="toolbar-gap flex-1" />
-
-      {touch ? (
-        <div className="relative">
-          <IconButton
-            icon={FolderOpen}
-            active={menu === "file"}
-            onClick={() => setMenu(menu === "file" ? null : "file")}
-            label="Project files"
-          />
+        <div className="relative file-menu">
+          <button
+            className="bar-action"
+            aria-label="Project files"
+            title="Project files"
+            aria-expanded={menu === "file"}
+            onClick={() => setMenu("file")}
+          >
+            <FolderOpen size={18} />
+            <ChevronDown size={13} />
+          </button>
           {menu === "file" && (
             <Popover onClose={() => setMenu(null)}>
               <div className="w-56 space-y-1">
-                {FILE_ACTIONS.map(({ icon: Icon, label, onClick }) => (
+                {FILE_ACTIONS.map(({ icon: Icon, label, onClick, disabled }) => (
                   <button
                     key={label}
+                    disabled={disabled}
                     onClick={() => {
                       setMenu(null);
                       onClick();
@@ -514,56 +287,237 @@ export function Toolbar() {
             </Popover>
           )}
         </div>
-      ) : (
-        FILE_ACTIONS.map(({ icon, label, onClick }) => (
-          <IconButton key={label} icon={icon} onClick={onClick} label={label} />
-        ))
-      )}
-      <CloudPanel />
-      <span className="mx-0.5" />
-      <div className="relative">
+        <input
+          key={projectId + ":" + projectName}
+          defaultValue={projectName}
+          onBlur={(e) => {
+            const name = e.target.value.trim() || "Untitled";
+            e.target.value = name;
+            if (name !== projectName) setProjectName(name);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") e.currentTarget.value = projectName;
+            if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+          }}
+          maxLength={200}
+          aria-label="Project name"
+          title="Project name"
+          className="project-title"
+        />
+        <CloudPanel />
+        <div className="flex-1" />
+        <EngineWarning />
+        <ThemeToggle />
         <button
-          onClick={() => setMenu(menu === "export" ? null : "export")}
-          title="Export for printing"
-          aria-label="Export"
-          className="rounded-md bg-blue-600 p-1.5 text-white hover:bg-blue-700"
+          className="bar-action import-action"
+          aria-label="Import"
+          title="Import STL, OBJ or SVG"
+          disabled={!!importing}
+          onClick={() => importInput.current?.click()}
         >
-          <Printer size={17} strokeWidth={1.8} />
+          <FileUp size={17} />
+          <span>Import</span>
         </button>
-        {menu === "export" && (
-          <Popover onClose={() => setMenu(null)}>
-            <div className="w-44 space-y-1">
-              <button
-                onClick={() => onExport("stl", false)}
-                className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100"
-              >
-                STL — everything
-              </button>
-              <button
-                onClick={() => onExport("stl", true)}
-                disabled={!hasSelection}
-                className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100 disabled:opacity-40"
-              >
-                STL — selection only
-              </button>
-              <button
-                onClick={() => onExport("obj", false)}
-                className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100"
-              >
-                OBJ — everything
-              </button>
-              <button
-                onClick={() => onExport("obj", true)}
-                disabled={!hasSelection}
-                className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100 disabled:opacity-40"
-              >
-                OBJ — selection only
-              </button>
-            </div>
-          </Popover>
-        )}
+        <div className="relative">
+          <button
+            onClick={() => setMenu(menu === "export" ? null : "export")}
+            title="Export for printing"
+            aria-label="Export"
+            className="export-action"
+            aria-expanded={menu === "export"}
+          >
+            <Download size={16} />
+            <span>Export</span>
+            <ChevronDown size={14} />
+          </button>
+          {menu === "export" && (
+            <Popover onClose={() => setMenu(null)}>
+              <div className="w-44 space-y-1">
+                <button
+                  onClick={() => onExport("stl", false)}
+                  className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100"
+                >
+                  STL — everything
+                </button>
+                <button
+                  onClick={() => onExport("stl", true)}
+                  disabled={!hasSelection}
+                  className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100 disabled:opacity-40"
+                >
+                  STL — selection only
+                </button>
+                <button
+                  onClick={() => onExport("obj", false)}
+                  className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100"
+                >
+                  OBJ — everything
+                </button>
+                <button
+                  onClick={() => onExport("obj", true)}
+                  disabled={!hasSelection}
+                  className="w-full rounded border border-neutral-300 px-2 py-1 text-left text-xs hover:bg-neutral-100 disabled:opacity-40"
+                >
+                  OBJ — selection only
+                </button>
+              </div>
+            </Popover>
+          )}
+        </div>
       </div>
+      <nav className="tools" aria-label="Modeling tools">
+        <IconButton icon={Undo2} onClick={undo} label="Undo (⌘Z)" showLabel={false} />
+        <IconButton icon={Redo2} onClick={redo} label="Redo (⇧⌘Z)" showLabel={false} />
+        <Divider />
+        {MODES.map(({ mode: m, label, key, icon }) => (
+          <IconButton
+            key={m}
+            icon={icon}
+            active={mode === m}
+            onClick={() => setMode(m)}
+            label={label}
+            title={`${label} (${key})`}
+            showLabel
+          />
+        ))}
 
+        <Divider />
+
+        <IconButton icon={GroupIcon} onClick={groupSelected} disabled={!canGroup} label="Group (⌘G)" />
+        <IconButton
+          icon={UngroupIcon}
+          onClick={ungroupSelected}
+          disabled={!canUngroup}
+          label="Ungroup (⇧⌘G)"
+        />
+
+        <IconButton
+          icon={AlignStartVertical}
+          onClick={() => setAlignMode(!alignMode)}
+          disabled={selection.length < 2 && !alignMode}
+          active={alignMode}
+          label="Align (L) — click a shape to align to it, then a colored dot"
+        />
+        <IconButton
+          icon={Radius}
+          onClick={() => setFilletMode(!filletMode)}
+          active={filletMode}
+          label="Round edges (E) — click any edge to round it"
+        />
+
+        <div className="relative">
+          <IconButton
+            icon={FlipHorizontal2}
+            onClick={() => setMenu(menu === "mirror" ? null : "mirror")}
+            disabled={!hasSelection}
+            active={menu === "mirror"}
+            label="Mirror / flip selection"
+          />
+          {menu === "mirror" && (
+            <Popover onClose={() => setMenu(null)}>
+              <div className="flex gap-1">
+                {AXES.map((axis, i) => (
+                  <button
+                    key={axis}
+                    onClick={() => {
+                      mirrorSelected(i as 0 | 1 | 2);
+                      setMenu(null);
+                    }}
+                    className="w-10 rounded border border-neutral-300 px-1 py-1 text-xs font-bold hover:bg-neutral-100"
+                    style={{ color: AXIS_COLORS[i] }}
+                  >
+                    {axis}
+                  </button>
+                ))}
+              </div>
+            </Popover>
+          )}
+        </div>
+
+        <Divider />
+
+        <IconButton
+          icon={Ruler}
+          active={measureMode}
+          onClick={() => setMeasureMode(!measureMode)}
+          label="Measure (M) — click two points; corners and midpoints snap"
+        />
+
+        <div className="relative">
+          <IconButton
+            icon={Ellipsis}
+            label="More tools"
+            active={menu === "more" || cruiseMode || rulerOn || workplaneArmed || workplaneSet}
+            showLabel={false}
+            onClick={() => setMenu("more")}
+          />
+          {menu === "more" && (
+            <Popover onClose={() => setMenu(null)}>
+              <div
+                className="more-tools"
+                onClick={(e) => {
+                  if ((e.target as Element).closest("button")) setMenu(null);
+                }}
+              >
+                <IconButton
+                  icon={Layers}
+                  active={workplaneArmed || workplaneSet}
+                  onClick={() => setWorkplaneArmed(!workplaneArmed)}
+                  label="Workplane (W) — click a face to build on it; empty space resets"
+                />
+                <IconButton
+                  icon={Hand}
+                  active={cruiseMode}
+                  onClick={() => setCruiseMode(!cruiseMode)}
+                  label="Cruise (C) — drag a shape along other surfaces to place it"
+                />
+                <IconButton
+                  icon={Frame}
+                  active={rulerOn}
+                  onClick={toggleRuler}
+                  label="Ruler — drop a datum; the selection shows live sizes and offsets"
+                />
+
+                <IconButton
+                  icon={Copy}
+                  onClick={duplicateSelected}
+                  disabled={!hasSelection}
+                  label="Duplicate (⌘D) — repeat after moving a copy to make a pattern"
+                />
+                <IconButton
+                  icon={ArrowDownToLine}
+                  onClick={dropSelectedToWorkplane}
+                  disabled={!hasSelection}
+                  label="Drop to workplane (D) — seat the selection on the plane"
+                />
+                <IconButton
+                  icon={Trash2}
+                  onClick={deleteSelected}
+                  disabled={!hasSelection}
+                  label="Delete (⌫)"
+                />
+                <IconButton
+                  icon={anyLocked ? LockOpen : Lock}
+                  onClick={toggleLockSelected}
+                  disabled={!hasSelection}
+                  label={anyLocked ? "Unlock selection" : "Lock selection"}
+                />
+                <IconButton
+                  icon={EyeOff}
+                  onClick={hideSelected}
+                  disabled={!hasSelection}
+                  label="Hide selection"
+                />
+                <IconButton
+                  icon={Eye}
+                  onClick={showAll}
+                  disabled={!anyHidden}
+                  label="Show all hidden objects"
+                />
+              </div>
+            </Popover>
+          )}
+        </div>
+      </nav>
       <input
         ref={fileInput}
         type="file"
@@ -623,7 +577,9 @@ export function Toolbar() {
             }
             const { params, name, triangles, simplifiedFrom, deviationMm } = imported;
             if (useScene.getState().docToken !== into) {
-              alert(`“${file.name}” finished importing after another design was opened, so it was not added. Import it again here if you want it.`);
+              alert(
+                `“${file.name}” finished importing after another design was opened, so it was not added. Import it again here if you want it.`,
+              );
               return;
             }
             addImportedMesh(params, name);
@@ -645,5 +601,95 @@ export function Toolbar() {
         }}
       />
     </header>
+  );
+}
+
+export function StatusBar() {
+  const snap = useScene((s) => s.snap);
+  const setSnap = useScene((s) => s.setSnap);
+  const snapStep = useScene((s) => s.snapStep);
+  const setSnapStep = useScene((s) => s.setSnapStep);
+  const units = useScene((s) => s.units);
+  const setUnits = useScene((s) => s.setUnits);
+  const bed = useScene((s) => s.bed);
+  const setBed = useScene((s) => s.setBed);
+  const count = useScene((s) => s.selection.length);
+  const selectClass = "status-select";
+  const SETTINGS = [
+    {
+      label: "Snap grid",
+      node: (
+        <select
+          value={snapStep}
+          onChange={(e) => setSnapStep(Number(e.target.value))}
+          title={`Snap grid size (${units})`}
+          className={selectClass}
+        >
+          {SNAP_STEPS[units].map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label} {units}
+            </option>
+          ))}
+        </select>
+      ),
+    },
+    {
+      label: "Units",
+      node: (
+        <select
+          value={units}
+          onChange={(e) => setUnits(e.target.value as "mm" | "in")}
+          title="Measurement units"
+          className={selectClass}
+        >
+          <option value="mm">mm</option>
+          <option value="in">in</option>
+        </select>
+      ),
+    },
+    {
+      label: "Build plate",
+      node: (
+        <select
+          value={bed ? `${bed[0]}x${bed[1]}` : ""}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (!v) return setBed(null);
+            const [w, d] = v.split("x").map(Number);
+            setBed([w, d]);
+          }}
+          title="Build plate — show your printer's footprint"
+          className={selectClass}
+        >
+          <option value="">No plate</option>
+          {BED_PRESETS.map((b) => (
+            <option key={b.label} value={`${b.size[0]}x${b.size[1]}`}>
+              {b.label} mm
+            </option>
+          ))}
+        </select>
+      ),
+    },
+  ];
+
+  return (
+    <footer className="status-bar">
+      <button
+        title="Snap to grid"
+        aria-label="Snap to grid"
+        aria-pressed={snap}
+        onClick={() => setSnap(!snap)}
+      >
+        <Magnet size={16} />
+        {snap ? "Snap" : "Off"}
+      </button>
+      {SETTINGS.map(({ label, node }) => (
+        <label key={label}>
+          <span className={label === "Snap grid" ? "sr-only" : ""}>{label}</span>
+          {node}
+        </label>
+      ))}
+      <span className="ml-auto">{count} selected</span>
+    </footer>
   );
 }

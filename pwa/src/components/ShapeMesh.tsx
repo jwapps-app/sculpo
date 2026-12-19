@@ -110,6 +110,7 @@ export function ShapeMesh({ node, dimmed = false }: { node: ShapeNode; dimmed?: 
   return (
     <mesh
       ref={meshRef}
+      castShadow={!isHole && !dimmed && !node.transparent}
       name={node.id}
       userData={dimmed ? {} : { nodeId: node.id }}
       geometry={geometry}

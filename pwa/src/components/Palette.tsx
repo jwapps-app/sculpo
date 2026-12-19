@@ -20,7 +20,7 @@ const KINDS: { kind: PrimitiveKind; label: string }[] = [
   { kind: "wedge", label: "Wedge" },
   { kind: "roof", label: "Roof" },
   { kind: "pyramid", label: "Pyramid" },
-  { kind: "hemisphere", label: "Half Sphere" },
+  { kind: "hemisphere", label: "Half sphere" },
   { kind: "polygon", label: "Polygon" },
   { kind: "octagon", label: "Octagon" },
   { kind: "tube", label: "Tube" },
@@ -39,10 +39,8 @@ export function Palette() {
   const setSketchMode = useScene((s) => s.setSketchMode);
 
   return (
-    <div className="flex w-32 flex-col gap-2 overflow-y-auto border-r border-neutral-200 bg-white p-3">
-      <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-        Shapes
-      </div>
+    <div className="palette flex w-32 flex-col gap-2 overflow-y-auto border-r border-neutral-200 bg-white p-3">
+      <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Shapes</div>
       <div className="grid grid-cols-2 gap-1.5">
         {KINDS.map(({ kind, label }) => (
           <button
@@ -55,24 +53,20 @@ export function Palette() {
             }}
             title={`${label} — click, then click in the scene to place`}
             aria-label={label}
-            className={`flex aspect-square cursor-grab items-center justify-center rounded-md border hover:bg-neutral-100 active:bg-neutral-200 ${
-              placing === kind
-                ? "border-blue-500 bg-blue-50"
-                : "border-neutral-200 hover:border-neutral-300"
-            }`}
+            aria-pressed={placing === kind}
+            className="shape-card flex cursor-grab items-center justify-center"
           >
             <img
               src={shapeIcon(kind) || fallbackIcon(kind, label)}
               alt={label}
               draggable={false}
-              className="h-9 w-9"
+              className="h-12 w-12"
             />
+            <span>{label}</span>
           </button>
         ))}
       </div>
-      <div className="mt-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-        Sketch
-      </div>
+      <div className="mt-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">Sketch</div>
       <div className="flex flex-col gap-1.5">
         {SKETCH_TOOLS.map(({ mode, label, icon: Icon }) => (
           <button

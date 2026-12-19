@@ -55,13 +55,30 @@ export function CloudPanel() {
   const setCloudProjectId = useScene((s) => s.setCloudProjectId);
   const loadProject = useScene((s) => s.loadProject);
   const sync = useCloudSync();
+  useEffect(() => {
+    if (!open) return;
+    // Ahead of the scene's shortcuts: Escape closes this, not the selection.
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      setOpen(false);
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [open]);
 
   useEffect(() => {
     if (open && status === "signed-in") {
-      api.listProjects().then(setProjects).catch(() => setProjects([]));
+      let current = true;
+      api.listProjects().then((rows) => {
+        if (current) setProjects(rows);
+      }).catch(() => {
+        if (current) setNotice("Unable to load cloud projects.");
+      });
       if (me?.is_admin) {
         api.adminUsers().then(setAdminData).catch(() => setAdminData(null));
       }
+      return () => { current = false; };
     }
   }, [open, status, me]);
 
@@ -69,7 +86,7 @@ export function CloudPanel() {
   // Without this a packaged build could never opt into cloud sync.
   if (status === "offline") {
     return (
-      <div className="relative">
+      <div className="relative cloud-panel">
         <button
           onClick={() => setOpen(!open)}
           title="Working offline — tap to connect a server"
@@ -79,11 +96,12 @@ export function CloudPanel() {
           }`}
         >
           <CloudOff size={17} strokeWidth={1.8} />
+          <span className="sync-label">{sync.local !== "ok" ? "Local save unavailable" : "Offline"}</span>
         </button>
         {open && (
           <>
             <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-            <div className="absolute right-0 top-full z-20 mt-1 w-72 rounded-md border border-neutral-200 bg-white p-3 shadow-lg">
+            <div className="cloud-menu absolute right-0 top-full z-20 mt-1 w-72 rounded-md border border-neutral-200 bg-white p-3 shadow-lg">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-sm font-semibold">Server</span>
                 <button
@@ -107,9 +125,10 @@ export function CloudPanel() {
         onClick={() => void useAuth.getState().init()}
         title="The server is not answering. You are working from this device's copy; changes sync once it is back. Tap to try now."
         aria-label="Server unreachable"
-        className="relative rounded-md p-1.5 text-amber-600 hover:bg-neutral-200"
+        className="bar-action relative rounded-md p-1.5"
       >
         <CloudOff size={17} strokeWidth={1.8} />
+          <span className="sync-label">{sync.local !== "ok" ? "Local save unavailable" : "Offline"}</span>
         <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-amber-400" />
       </button>
     );
@@ -130,9 +149,10 @@ export function CloudPanel() {
   };
 
   const openLibrary = () => {
+    setNotice(null);
     setLibraryOpen(true);
     setOpen(false);
-    void api.listProjects().then(setProjects).catch(() => {});
+    void run(async () => setProjects(await api.listProjects()));
   };
 
   const deleteFromCloud = (id: string) =>
@@ -153,19 +173,18 @@ export function CloudPanel() {
       // ...but do give it a preview if it never got one.
       if (!projects?.find((p) => p.id === id)?.thumbnail_at) captureIfMissing(id);
       setOpen(false);
+      setLibraryOpen(false);
     });
 
   return (
-    <div className="relative">
+    <div className="relative cloud-panel">
       {libraryOpen && (
         <ProjectLibrary
+          notice={notice}
           projects={projects}
           currentId={cloudProjectId}
           busy={busy}
-          onOpen={(id) => {
-            setLibraryOpen(false);
-            openFromCloud(id);
-          }}
+          onOpen={openFromCloud}
           onDelete={deleteFromCloud}
           onClose={() => setLibraryOpen(false)}
         />
@@ -185,6 +204,11 @@ export function CloudPanel() {
         }`}
       >
         <Cloud size={17} strokeWidth={1.8} />
+        <span className="sync-label" role="status">
+          {sync.status === "error" ? "Sync error" : sync.status === "saving" ? "Saving…" :
+            sync.local !== "ok" ? "Local save unavailable" :
+            sync.detail ? "Sync notice" : sync.status === "saved" && cloudProjectId ? "Saved" : "Projects"}
+        </span>
         <span
           className={`absolute right-0.5 top-0.5 h-2 w-2 rounded-full ${
             sync.status === "error"
@@ -201,7 +225,7 @@ export function CloudPanel() {
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-20 mt-1 w-80 rounded-md border border-neutral-200 bg-white p-3 shadow-lg">
+          <div className="cloud-menu absolute right-0 top-full z-20 mt-1 w-80 rounded-md border border-neutral-200 bg-white p-3 shadow-lg">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-sm font-semibold">Cloud projects</span>
               <button onClick={() => setOpen(false)} className="text-neutral-400 hover:text-neutral-700">

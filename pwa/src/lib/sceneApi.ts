@@ -8,6 +8,7 @@ export type ViewName = "top" | "front" | "right" | "iso";
 export const sceneApi = {
   setView: (_view: ViewName) => {},
   zoomToFit: () => {},
+  zoomBy: (_factor: number) => {},
   // Orbit the camera by a pointer delta in pixels (drives view-cube drags).
   orbitBy: (_dx: number, _dy: number) => {},
   dropShape: (_kind: PrimitiveKind, _clientX: number, _clientY: number) => {},

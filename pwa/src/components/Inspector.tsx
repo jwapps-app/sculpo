@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import * as THREE from "three";
-import { Link2, Unlink2 } from "lucide-react";
+import { Link2, MousePointer2, Unlink2 } from "lucide-react";
 import { AXIS_COLORS } from "../constants/ui";
 import { sceneApi } from "../lib/sceneApi";
 import { FONT_NAMES, roundingSpec } from "../lib/primitives";
@@ -69,10 +69,8 @@ function VecFields({
 }) {
   const axes = ["X", "Y", "Z"] as const;
   return (
-    <div className="space-y-1">
-      <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-        {title}
-      </div>
+    <details open className="space-y-1">
+      <summary>{title}</summary>
       {axes.map((axis, i) => (
         <NumberField
           key={axis}
@@ -87,7 +85,7 @@ function VecFields({
           }}
         />
       ))}
-    </div>
+    </details>
   );
 }
 
@@ -179,11 +177,9 @@ function SizeFields({ ids, units }: { ids: string[]; units: Units }) {
   };
 
   return (
-    <div className="space-y-1" data-dims={dims ? dims.map((v) => v.toFixed(3)).join(",") : ""}>
-      <div className="flex items-center justify-between">
-        <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-          Size ({units})
-        </div>
+    <details open className="space-y-1" data-dims={dims ? dims.map((v) => v.toFixed(3)).join(",") : ""}>
+      <summary>Dimensions ({units})</summary>
+      <div className="section-action">
         <button
           onClick={toggleLock}
           title={
@@ -199,7 +195,7 @@ function SizeFields({ ids, units }: { ids: string[]; units: Units }) {
           {locked ? <Link2 size={13} /> : <Unlink2 size={13} />}
         </button>
       </div>
-      {(["W", "D", "H"] as const).map((label, i) => (
+      {(["Width", "Depth", "Height"] as const).map((label, i) => (
         <DraftNumberField
           key={`${label}:${key}`}
           label={label}
@@ -209,7 +205,7 @@ function SizeFields({ ids, units }: { ids: string[]; units: Units }) {
           onCommit={(v) => resize(i as 0 | 1 | 2, v)}
         />
       ))}
-    </div>
+    </details>
   );
 }
 
@@ -511,11 +507,9 @@ function RotateControl() {
     if (deg) rotateSelectedBy(axis, THREE.MathUtils.degToRad(deg));
   };
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-          Rotate (°)
-        </span>
+    <details open className="space-y-1">
+      <summary>Rotation (°)</summary>
+      <div className="section-action">
         <button
           onClick={resetRotationSelected}
           title="Return to upright (no rotation)"
@@ -562,7 +556,7 @@ function RotateControl() {
           </div>
         </div>
       ))}
-    </div>
+    </details>
   );
 }
 
@@ -682,7 +676,11 @@ export function Inspector() {
   if (selected.length === 0) {
     return (
       <div className="w-56 border-l border-neutral-200 bg-white p-3 text-sm text-neutral-400">
-        Nothing selected
+        <div className="empty-selection">
+          <MousePointer2 size={24} />
+          <strong>Nothing selected</strong>
+          <p>Select a shape to edit its size, position and appearance.</p>
+        </div>
       </div>
     );
   }
@@ -742,6 +740,7 @@ export function Inspector() {
           </span>
         </label>
         )}
+        <SizeFields ids={[group.id]} units={units} />
         <VecFields
           title={`Position (${units})`}
           value={group.position}
@@ -750,7 +749,6 @@ export function Inspector() {
           fromDisplay={(v) => mmFromDisplay(v, units)}
           onCommit={(v) => setTransform(group.id, v, group.rotation, group.scale)}
         />
-        <SizeFields ids={[group.id]} units={units} />
         <RotateControl />
         <VecFields
           title="Scale"
@@ -803,6 +801,7 @@ export function Inspector() {
         />
       </label>
 
+      <SizeFields ids={[node.id]} units={units} />
       <VecFields
         title={`Position (${units})`}
         value={node.position}
@@ -811,7 +810,6 @@ export function Inspector() {
         fromDisplay={(v) => mmFromDisplay(v, units)}
         onCommit={(v) => updateShape(node.id, { position: v })}
       />
-      <SizeFields ids={[node.id]} units={units} />
       <RotateControl />
       <VecFields
         title="Scale"

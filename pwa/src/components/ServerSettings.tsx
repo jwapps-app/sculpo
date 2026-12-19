@@ -1,3 +1,4 @@
+import { APP_NAME } from "../constants/branding";
 import { useState } from "react";
 import { getServerUrl, setOfflineMode, setServerUrl } from "../lib/api";
 import { useAuth } from "../state/auth";
@@ -39,7 +40,7 @@ export function ServerSettings({ onDone }: { onDone?: () => void }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-neutral-500">
-        Sculpo works fully offline. Add a server address to sync projects across
+        {APP_NAME} works fully offline. Add a server address to sync projects across
         devices — or leave it empty to use the server this page came from.
       </p>
       <input

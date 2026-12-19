@@ -9,7 +9,10 @@ body,
 }
 
 body {
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
   user-select: none;
   /* Long-press on a shape should not raise iOS's copy/share callout. */
   -webkit-touch-callout: none;
@@ -18,8 +21,8 @@ body {
 
 /* Keep the UI clear of the iPad's rounded corners and home indicator. */
 #root {
-  padding: env(safe-area-inset-top) env(safe-area-inset-right)
-    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
   box-sizing: border-box;
 }
 
@@ -28,78 +31,856 @@ textarea {
   user-select: text;
 }
 
-/* A label that only a touch device shows — see the toolbar rules below. */
-.touch-label {
+:root {
+  --ink: #202737;
+  --muted: #586578;
+  --surface: #fff;
+  --field: #f2f4f7;
+  --line: #dce1e9;
+  --accent: #c84239;
+  --active: #fee5e1;
+  --active-text: #952921;
+  --canvas: #edf1f7;
+  --color-neutral-100: var(--field);
+  --color-neutral-200: var(--line);
+  --color-neutral-300: #cad1dc;
+  --color-neutral-400: #697687;
+  --color-neutral-500: var(--muted);
+  --color-neutral-600: #455164;
+  --color-neutral-700: #323c50;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #edf1f8;
+  --muted: #b2bed0;
+  --surface: #242c39;
+  --field: #303b4b;
+  --line: #3e495b;
+  --active: #583839;
+  --active-text: #ffb3aa;
+  --canvas: #191f2a;
+  --color-neutral-50: #2b3545;
+  --color-neutral-300: #4d5b70;
+  --color-neutral-400: #a4afc1;
+  --color-neutral-600: #cad3e0;
+  --color-neutral-700: #dee6f3;
+  --color-blue-50: #273d57;
+  --color-blue-600: #80b7ff;
+  --color-red-600: #ff9389;
+}
+[data-theme="dark"] :is(.bg-white, .bg-white\/90, .hover\:bg-white:hover) {
+  background-color: var(--surface);
+}
+[data-theme="dark"] .bg-blue-600 {
+  background: #275ba6;
+}
+[data-theme="dark"] :is(.text-neutral-800, .text-neutral-900, .text-blue-700) {
+  color: var(--ink);
+}
+[data-theme="dark"] .inspector [style*="color"] {
+  filter: brightness(1.55);
+}
+[data-theme="dark"] canvas.cursor-crosshair {
+  background: white;
+}
+body {
+  background: var(--surface);
+  color: var(--ink);
+  font-family:
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+button,
+select,
+summary {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+button,
+input,
+select {
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid #ed7368;
+  outline-offset: 2px;
+}
+select option {
+  background: var(--surface);
+  color: var(--ink);
+}
+.editor {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.editor-header {
+  flex: none;
+}
+.workspace {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.project-bar,
+.brand,
+.bar-action,
+.theme-toggle,
+.export-action,
+.cloud-panel > button,
+.tools,
+.tool,
+.bottom-bar,
+.status-bar,
+.status-bar label,
+.bottom-bar button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.project-bar {
+  background: #232936;
+  padding: 0 18px 0 10px;
+  min-height: 54px;
+  font-size: 14px;
+  gap: 10px;
+}
+.brand,
+.project-title,
+.bar-action,
+.project-bar .theme-toggle,
+.cloud-panel > button {
+  color: #f5f7fd;
+}
+.brand {
+  font-size: 21px;
+  font-weight: 720;
+  letter-spacing: -0.04em;
+  gap: 1px;
+}
+.brand img {
+  width: 42px;
+  border-radius: 9px;
+}
+.project-bar .brand {
+  padding-right: 20px;
+  margin-right: 4px;
+  position: relative;
+}
+.project-bar .brand:after {
+  content: "";
+  position: absolute;
+  right: 0;
+  height: 25px;
+  border-right: 1px solid #ffffff35;
+}
+.project-title {
+  font-weight: 550;
+  width: clamp(110px, 17vw, 245px);
+  min-width: 50px;
+  padding: 7px;
+  border-radius: 6px;
+  text-overflow: ellipsis;
+  margin-left: -10px;
+}
+.theme-toggle,
+.bar-action,
+.export-action,
+.cloud-panel > button,
+.tool {
+  min-height: 34px;
+  min-width: 34px;
+  justify-content: center;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-weight: 520;
+  white-space: nowrap;
+}
+.theme-toggle {
+  color: var(--ink);
+  padding: 7px;
+}
+.theme-toggle:hover {
+  background: var(--field);
+}
+.project-bar :is(.theme-toggle, .bar-action, .project-title, .cloud-panel > button):hover,
+.project-title:focus {
+  background: #ffffff18;
+}
+.export-action,
+.gate-submit {
+  color: white;
+  background: var(--accent);
+  font-weight: 600;
+}
+.export-action {
+  padding-inline: 14px;
+}
+.export-action:hover,
+.gate-submit:enabled:hover {
+  background: #b73730;
+}
+.cloud-panel > button {
+  font-size: 12px;
+  background: transparent;
+  color: #d3dae6;
+}
+.cloud-panel > button > .absolute {
+  left: 21px;
+  top: 6px;
+}
+.file-menu .tool-menu,
+.cloud-menu {
+  left: 0;
+  right: auto;
+}
+.tool-menu,
+.cloud-menu {
+  color: var(--ink);
+  max-height: calc(100dvh - 125px);
+  overflow: auto;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px #0c152524;
+}
+.tool-menu button {
+  min-height: 34px;
+}
+.tools {
+  background: var(--surface);
+  padding: 6px;
+  gap: 3px;
+  justify-content: center;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.tool {
+  font-size: 13px;
+  color: var(--ink);
+  padding-inline: 9px;
+  gap: 6px;
+}
+.tool:disabled {
+  opacity: 0.4;
+}
+.tool:enabled:hover,
+.bottom-bar button:hover,
+.status-select:hover {
+  background: var(--field);
+}
+.tool[aria-pressed="true"],
+.tool[aria-pressed="true"]:hover,
+.bottom-bar button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--active-text);
+}
+.more-tools {
+  display: grid;
+  gap: 2px;
+  min-width: 194px;
+}
+.more-tools .tool {
+  justify-content: flex-start;
+}
+.bottom-bar {
+  padding: 3px 10px;
+  border-top: 1px solid var(--line);
+  gap: 12px;
+  flex: none;
+}
+.bottom-bar button,
+.status-select {
+  padding: 5px 7px;
+  border-radius: 6px;
+  min-height: 30px;
+}
+.status-bar {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: auto;
+}
+.status-bar label:not(:first-of-type) {
+  margin-left: 8px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
+}
+.status-select {
+  font-weight: 550;
+  color: var(--ink);
+}
+.model-canvas {
+  background: radial-gradient(ellipse at 50% 20%, var(--field), var(--canvas) 85%);
+}
+.view-buttons {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 4px;
+  gap: 1px;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px #1821300c;
+  left: 14px;
+  top: 14px;
+}
+.view-buttons button {
+  border: 0;
+  height: 28px;
+  font-weight: 500;
+}
+.view-buttons button:hover {
+  background: var(--field);
+  color: var(--ink);
+}
+.palette,
+.inspector {
+  flex: none;
+  scrollbar-width: thin;
+  background: var(--surface);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.palette {
+  width: clamp(168px, 14vw, 220px);
+  padding: 14px;
+  gap: 12px;
+}
+.palette > div.text-xs,
+.inspector h2 {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 680;
+  text-transform: none;
+  letter-spacing: -0.02em;
+  line-height: 1.5;
+}
+.shape-card {
+  flex-direction: column;
+  border-radius: 9px;
+  padding: 3px 0 6px;
+  background: var(--field);
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.shape-card img {
+  width: clamp(42px, 5.7vh, 64px);
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #1c24351a);
+}
+.shape-card:hover,
+.shape-card[aria-pressed="true"] {
+  border-color: #e57165;
+  background: var(--active);
+  color: var(--active-text);
+}
+.inspector {
+  width: clamp(242px, 19vw, 306px);
+  border-left: 1px solid var(--line);
+  padding: 14px 16px;
+}
+.inspector > div {
+  padding: 0;
+  width: 100%;
+  border: none;
+  overflow: visible;
+  margin-top: 14px;
+}
+.inspector details {
+  position: relative;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.inspector summary {
+  font-weight: 620;
+  font-size: 14px;
+  list-style: none;
+  line-height: 32px;
+  margin-bottom: 6px;
+}
+.inspector summary::-webkit-details-marker {
   display: none;
 }
+.inspector summary::after {
+  content: "";
+  float: right;
+  width: 7px;
+  height: 7px;
+  margin: 11px 4px 0 0;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.inspector details[open] summary::after {
+  transform: rotate(45deg);
+}
+.section-action {
+  position: absolute;
+  right: 24px;
+  top: 12px;
+}
+.inspector input:not([type="color"], [type="checkbox"]),
+.inspector select {
+  font-size: 13px;
+  background: var(--field);
+  border-color: var(--line);
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+.inspector details label input {
+  width: 58%;
+}
+.inspector details label span {
+  width: auto;
+  font-weight: 500;
+  font-size: 13px;
+}
+.inspector details[data-dims] label span {
+  color: var(--muted) !important;
+  filter: none;
+}
+.inspector details > div.flex {
+  justify-content: space-between;
+}
+.inspector details > div.flex > div {
+  width: 58%;
+  justify-content: space-between;
+}
+.inspector details > div.flex input {
+  flex: 1;
+  min-width: 0;
+}
+.inspector input[type="color"] {
+  padding: 2px;
+  border-radius: 6px;
+  width: 66px;
+}
+.empty-selection {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding: 36px 6px 0;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.empty-selection strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.library {
+  background: var(--field);
+  font-size: 14px;
+}
+.library header {
+  padding: 18px 4%;
+}
+.library > div {
+  padding: 24px 4%;
+}
+.library .group {
+  transition:
+    box-shadow 0.15s,
+    border-color 0.15s;
+}
+.library .group:hover {
+  border-color: #dc645b;
+}
 
-/* Fingertips need bigger targets than a cursor does. The toolbar's icon
-   buttons are ~29px: fine to click, fiddly to tap. On touch the
-   Move/Rotate/Scale buttons matter more too, since each mode now shows its
-   own single set of on-shape handles.
-   Keyed off the root element rather than @media (pointer: coarse), because an
-   iPad with a mouse attached reports a fine pointer while its screen is still
-   a touchscreen. lib/pointer.ts decides by whichever input was used last and
-   writes the answer here. */
+/* Account entry */
+.gate {
+  position: relative;
+  display: grid;
+  grid-template-columns: 54fr 46fr;
+  height: 100%;
+  overflow: auto;
+}
+.gate-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #212734 url("/modeling.webp") center/contain no-repeat;
+  color: white;
+  padding: clamp(28px, 4vw, 78px);
+}
+.gate-art .brand {
+  font-size: clamp(32px, 3.8vw, 58px);
+  gap: 8px;
+}
+.gate-art img {
+  width: 1.85em;
+  margin-left: -0.32em;
+  clip-path: inset(10% 5% 10% 10% round 10%);
+}
+.gate-art p {
+  font-size: clamp(20px, 1.9vw, 34px);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+.gate-content {
+  display: flex;
+  position: relative;
+  padding: 68px 9% 42px;
+  overflow: auto;
+}
+.gate-content .theme-toggle {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+}
+.gate-inner {
+  width: min(100%, 440px);
+  margin: auto;
+}
+.gate h1 {
+  font-size: clamp(34px, 4vw, 60px);
+  font-weight: 710;
+  letter-spacing: -0.05em;
+  line-height: 1.15;
+  margin-bottom: 12px;
+}
+.gate form {
+  display: grid;
+  gap: 20px;
+  margin: 36px 0 20px;
+}
+.gate form label {
+  font-size: 15px;
+  font-weight: 560;
+  display: block;
+}
+.gate form input {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  height: 48px;
+  border-radius: 8px;
+  border: 1px solid var(--color-neutral-300);
+  padding: 0 14px;
+  font-weight: 400;
+  font-size: 16px;
+  background: var(--surface);
+}
+.gate form .relative input {
+  padding-right: 50px;
+}
+.password-toggle {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  height: 48px;
+  width: 48px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.gate-submit {
+  padding: 13px;
+  border-radius: 8px;
+  margin-top: 4px;
+}
+.gate-submit:disabled {
+  opacity: 0.78;
+}
+.gate-links {
+  margin: 30px 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.gate-links > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 500;
+  min-height: 44px;
+}
+.gate-links > button:hover {
+  text-decoration: underline;
+}
+
 :root[data-pointer="coarse"] {
-  /* At cursor size the toolbar exactly fills an iPad's landscape width, with
-     nothing to spare — and portrait is narrower still. Bigger buttons have to
-     wrap onto another row, or they shove the rightmost controls off the edge
-     where there is no way to reach them. Vertical space is the one thing there
-     is plenty of. */
-  header {
-    flex-wrap: wrap;
-    row-gap: 4px;
+  .tool,
+  .bar-action,
+  .export-action,
+  .theme-toggle,
+  .cloud-panel > button,
+  .view-buttons button,
+  .status-select,
+  .bottom-bar button,
+  .tool-menu button,
+  .inspector button,
+  .palette button,
+  .library button,
+  .cloud-menu button {
+    min-height: 42px;
+    min-width: 42px;
   }
-
-  /* Touch buttons are wide enough to read as separate; the dividers between
-     groups can be tighter, which keeps a 12.9" iPad's toolbar on one row. */
-  header .toolbar-divider {
-    margin-left: 2px;
-    margin-right: 2px;
+  .inspector input:not([type="checkbox"]),
+  .inspector select {
+    min-height: 38px;
+    font-size: 16px;
   }
-
-  header button,
-  header select {
-    min-width: 40px;
-    min-height: 40px;
+  .inspector summary {
+    line-height: 44px;
   }
-
-  /* The minimum above makes a box wider than the glyph inside it, and a
-     flex row left-aligns what it cannot fill — which parked every icon-only
-     button's glyph off to one side, most visibly on the dark active ones. */
-  header button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+  .inspector summary::after {
+    margin-top: 16px;
   }
-
-  /* Scale the glyph with its box. Left at 17px the active state reads as a
-     large black square with a small icon adrift inside it. */
-  header button svg {
-    width: 21px;
-    height: 21px;
+  .section-action {
+    top: 10px;
   }
-
-  /* The spacer that right-aligns the file actions grows to fill whatever is
-     left of its row. Once the toolbar wraps that is most of a row — the empty
-     trench that made this look broken. Collapse it and let the buttons run on
-     in one continuous flow. */
-  header .toolbar-gap {
-    flex: 0 0 auto;
-    width: 0;
-  }
-
-  /* Controls that a cursor reveals by hovering have to be there all along —
-     a finger cannot hover, so an opacity-0 button is simply missing. */
   .hover-reveal {
     opacity: 1;
   }
+  .view-buttons button {
+    height: 40px;
+  }
+}
+@media (max-width: 1050px) {
+  .tools .tool {
+    padding-inline: 7px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .toolbar-divider {
+    margin-inline: 3px;
+  }
+  .palette {
+    width: 158px;
+    padding: 10px;
+  }
+  .shape-card {
+    font-size: 11px;
+  }
+  .inspector {
+    width: 228px;
+    padding: 12px;
+  }
+  .project-bar {
+    gap: 5px;
+    padding-inline: 6px 12px;
+  }
+  .project-bar .brand {
+    padding-right: 10px;
+  }
+}
+@media (max-width: 900px) {
+  .tools > .tool:nth-child(n + 8) span,
+  .tools > .relative > .tool span {
+    display: none;
+  }
+  .gate {
+    grid-template-columns: 43fr 57fr;
+  }
+  .project-title {
+    flex: 1;
+  }
+  .project-bar > .flex-1 {
+    display: none;
+  }
+  .status-bar label:not(:first-of-type) {
+    margin-left: 0;
+    padding-left: 8px;
+  }
+}
+@media (max-width: 740px) {
+  .gate {
+    display: flex;
+    flex-direction: column;
+  }
+  .gate-art {
+    padding: 8px 18px;
+    background-image: none;
+    flex: none;
+  }
+  .gate-art .brand {
+    font-size: 26px;
+  }
+  .gate-art p,
+  .project-bar .brand span,
+  .import-action span,
+  .sync-label,
+  .status-bar > span {
+    display: none;
+  }
+  .gate-content {
+    padding: 36px 7%;
+    flex: 1;
+    position: static;
+  }
+  .gate-content .theme-toggle {
+    color: white;
+    top: 14px;
+  }
+  .gate-content .theme-toggle:hover {
+    background: #ffffff18;
+  }
+  .tools > .tool span,
+  .toolbar-divider {
+    display: none;
+  }
+  .tools {
+    gap: 1px;
+    padding: 3px;
+  }
+  .bottom-bar {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .cloud-menu {
+    position: fixed;
+    inset: 56px 8px auto auto;
+    max-width: calc(100vw - 16px);
+  }
+  .project-bar .brand {
+    padding: 0;
+    margin: 0;
+  }
+  .project-bar .brand:after {
+    display: none;
+  }
+  .view-buttons {
+    top: 6px;
+    left: 6px;
+  }
+}
+@media (max-width: 560px) {
+  .project-bar {
+    padding: 0 4px;
+    gap: 1px;
+    min-height: 46px;
+  }
+  .project-bar .brand,
+  .import-action,
+  .export-action svg,
+  .status-bar label > span {
+    display: none;
+  }
+  .export-action {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .project-title {
+    margin: 0;
+    font-size: 13px;
+  }
+  .bar-action {
+    padding: 4px;
+  }
+  .palette {
+    width: 82px;
+    padding: 5px;
+  }
+  .palette .grid {
+    grid-template-columns: 1fr;
+  }
+  .palette .flex-col button {
+    flex-direction: column;
+    padding: 4px;
+    font-size: 11px;
+    text-align: center;
+  }
+  .inspector {
+    width: min(230px, 62vw);
+    padding: 8px;
+  }
+  .status-bar {
+    gap: 0;
+  }
+  .status-bar label:not(:first-of-type) {
+    padding: 0;
+  }
+  .status-select {
+    padding-inline: 1px;
+  }
+  .tools .tool-menu {
+    position: fixed;
+    top: 146px;
+    right: 8px;
+    max-height: calc(100dvh - 160px);
+  }
+  .view-buttons {
+    flex-direction: row;
+    top: auto;
+    bottom: 5px;
+    max-width: 96%;
+    overflow: auto;
+  }
+  .view-buttons button {
+    flex: none;
+    width: 42px;
+    padding: 0;
+    font-size: 11px;
+  }
+}
+.zoom-buttons {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px #18213012;
+}
+.zoom-buttons button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+}
+.zoom-buttons button + button {
+  border-top: 1px solid var(--line);
+}
+.zoom-buttons button:hover {
+  background: var(--field);
+}
+:root[data-pointer="coarse"] .zoom-buttons button {
+  width: 44px;
+  height: 44px;
+}
+@media (max-width: 560px) {
+  .zoom-buttons {
+    bottom: 62px;
+    right: 6px;
+  }
+}
 
-  /* Icon-only buttons explain themselves through hover tooltips, which a
-     touchscreen cannot show at all. The transform modes are the ones you have
-     to be able to find, so there they say their own name. */
-  .touch-label {
-    display: inline;
+@media (max-width: 900px) {
+  .project-bar .cloud-menu {
+    position: fixed;
+    inset: 56px 12px auto auto;
+    max-width: calc(100vw - 24px);
+  }
+  .project-bar .sync-label {
+    max-width: 90px;
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tool,
+  .shape-card,
+  .shape-card img,
+  .bar-action,
+  .export-action,
+  .gate-submit {
+    transition:
+      background-color 0.14s,
+      border-color 0.14s,
+      transform 0.14s;
+  }
+  .shape-card:hover img {
+    transform: translateY(-2px);
   }
 }
