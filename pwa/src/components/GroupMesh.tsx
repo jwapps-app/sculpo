@@ -6,7 +6,8 @@ import { firstSolidColor, subtreeSignature } from "../lib/csg";
 import { evaluateGroupAsync } from "../lib/csgAsync";
 import { useManifoldLoaded } from "../lib/manifold";
 import { useScene } from "../state/store";
-import { handleMeshClick, MeshEdges } from "./ShapeMesh";
+import { HOLE_COLOR, SELECTED_EDGE, SELECTED_GLOW, SURFACE } from "../constants/ui";
+import { handleMeshClick, MeshEdges, SelectionOutline } from "./ShapeMesh";
 
 export function GroupMesh({ node, dimmed = false }: { node: GroupNode; dimmed?: boolean }) {
   const selected = useScene((s) => s.selection.includes(node.id));
@@ -74,16 +75,22 @@ export function GroupMesh({ node, dimmed = false }: { node: GroupNode; dimmed?: 
       }
     >
       <meshStandardMaterial
-        color={isHole ? "#9aa0a6" : color}
+        color={isHole ? HOLE_COLOR : color}
         transparent={isHole || dimmed || !!node.transparent}
         opacity={dimmed ? 0.15 : isHole ? 0.4 : node.transparent ? 0.45 : 1}
-        emissive={selected && !dimmed ? "#2a6cd4" : "#000000"}
-        emissiveIntensity={selected && !dimmed ? 0.35 : 0}
-        roughness={0.65}
-        metalness={0.05}
+        emissive={selected && !dimmed ? SELECTED_EDGE : "#000000"}
+        emissiveIntensity={selected && !dimmed ? SELECTED_GLOW : 0}
+        roughness={SURFACE.roughness}
+        metalness={SURFACE.metalness}
         side={THREE.DoubleSide}
       />
-      <MeshEdges geometry={geometry} faded={dimmed || isHole} />
+      <MeshEdges
+        geometry={geometry}
+        color={isHole ? HOLE_COLOR : color}
+        faded={dimmed || isHole}
+        selected={selected && !dimmed}
+      />
+      {selected && !dimmed && <SelectionOutline geometry={geometry} />}
     </mesh>
   );
 }

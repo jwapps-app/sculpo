@@ -13,7 +13,7 @@ import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { useScene } from "../state/store";
 import { isGroup, type PrimitiveKind, type SceneNode } from "../types/scene";
-import { sceneApi, type ViewName } from "../lib/sceneApi";
+import { sceneApi } from "../lib/sceneApi";
 import { gizmoState } from "../lib/gizmoState";
 import { ShapeMesh } from "./ShapeMesh";
 import { GroupMesh } from "./GroupMesh";
@@ -25,10 +25,11 @@ import { FilletBar } from "./FilletBar";
 import { MeasureOverlay } from "./MeasureOverlay";
 import { RulerOverlay } from "./RulerOverlay";
 import { ViewCube } from "./ViewCube";
+import { ViewControls } from "./ViewControls";
 import { PlacementPreview } from "./PlacementPreview";
 import { measureState } from "../lib/measure";
 import { useDarkMode } from "../state/theme";
-import { Plus, Minus } from "lucide-react";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { SceneRig } from "./SceneRig";
 
 // The ground shadow costs a second pass over every mesh on every frame. On a
@@ -58,48 +59,21 @@ THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 
 export const SHAPE_DRAG_TYPE = "application/x-shape-kind";
 
-const VIEWS: { view: ViewName; label: string; key: string }[] = [
-  { view: "top", label: "Top", key: "1" },
-  { view: "front", label: "Front", key: "2" },
-  { view: "right", label: "Right", key: "3" },
-  { view: "iso", label: "Iso", key: "4" },
-];
-
-function ViewButtons() {
-  const ortho = useScene((s) => s.ortho);
-  const setOrtho = useScene((s) => s.setOrtho);
-  return (
-    <div className="view-buttons absolute left-2 top-2 flex flex-col gap-1">
-      {VIEWS.map(({ view, label, key }) => (
-        <button
-          key={view}
-          onClick={() => sceneApi.setView(view)}
-          title={`${label} view (${key})`}
-          className="w-14 rounded border border-neutral-300 bg-white/90 px-1.5 py-0.5 text-xs text-neutral-600 hover:bg-white"
-        >
-          {label}
-        </button>
-      ))}
-      <button
-        onClick={() => sceneApi.zoomToFit()}
-        title="Zoom to fit (F)"
-        className="w-14 rounded border border-neutral-300 bg-white/90 px-1.5 py-0.5 text-xs font-medium text-neutral-700 hover:bg-white"
-      >
-        Fit
-      </button>
-      <button
-        onClick={() => setOrtho(!ortho)}
-        title="Toggle orthographic projection"
-        className={`w-14 rounded border px-1.5 py-0.5 text-xs ${
-          ortho
-            ? "border-neutral-700 bg-neutral-800 text-white"
-            : "border-neutral-300 bg-white/90 text-neutral-600 hover:bg-white"
-        }`}
-      >
-        Ortho
-      </button>
-    </div>
-  );
+// A soft studio around the model: a little reflected light on every surface,
+// which is what makes a curved face read as curved. Built once from a
+// generated room, so there is no image to download.
+function StudioLight() {
+  const gl = useThree((s) => s.gl);
+  const map = useMemo(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const room = new RoomEnvironment();
+    const texture = pmrem.fromScene(room, 0.04).texture;
+    room.dispose();
+    pmrem.dispose();
+    return texture;
+  }, [gl]);
+  useEffect(() => () => map.dispose(), [map]);
+  return <primitive object={map} attach="environment" />;
 }
 
 // Swaps between perspective and orthographic cameras, carrying the viewpoint
@@ -584,7 +558,8 @@ export function Viewport() {
       <WebGLBoundary>
         {(conservative) => (
       <Canvas
-        shadows={!conservative && !heavy}
+        shadows={!conservative && !heavy ? "variance" : false}
+        scene={{ environmentIntensity: 0.36 }}
         gl={conservative ? FALLBACK_GL : undefined}
         onPointerMissed={(e) => {
           // Only a plain left-click on the canvas itself deselects. Clicks on
@@ -615,17 +590,21 @@ export function Viewport() {
         className="model-canvas"
       >
         <Cameras />
-        <hemisphereLight args={["#ffffff", "#c4cadb", 1.12]} />
-        <directionalLight position={[150, -200, 360]} intensity={1.55}
+        {/* The key light sits up and to the left of the default view, so the
+            top of a model is brightest, the two faces towards the camera
+            differ, and the shadow falls where it can be seen. */}
+        {!conservative && <StudioLight />}
+        <hemisphereLight args={["#ffffff", "#bfc6d6", conservative ? 1.1 : 0.78]} />
+        <directionalLight position={[-110, -230, 360]} intensity={1.15}
           castShadow={!conservative && !heavy} shadow-mapSize={[1024, 1024]}
-          shadow-radius={3}>
-          <orthographicCamera attach="shadow-camera" args={[-230, 230, 230, -230, 1, 850]} />
+          shadow-radius={9} shadow-blurSamples={14} shadow-bias={-0.0004}>
+          <orthographicCamera attach="shadow-camera" args={[-230, 230, 230, -230, 1, 900]} />
         </directionalLight>
-        <directionalLight position={[-60, 80, 60]} intensity={0.55} />
+        <directionalLight position={[160, 60, 120]} intensity={0.38} />
         {!conservative && !heavy && rootOrder.length > 0 && (
           <mesh receiveShadow position={[0, 0, -0.04]} raycast={() => null}>
             <planeGeometry args={[440, 440]} />
-            <shadowMaterial transparent opacity={dark ? 0.32 : 0.15} depthWrite={false} />
+            <shadowMaterial transparent opacity={dark ? 0.4 : 0.2} depthWrite={false} />
           </mesh>
         )}
 
@@ -702,11 +681,7 @@ export function Viewport() {
       </Canvas>
         )}
       </WebGLBoundary>
-      <ViewButtons />
-      <div className="zoom-buttons">
-        <button aria-label="Zoom in" onClick={() => sceneApi.zoomBy(1.25)}><Plus size={17} /></button>
-        <button aria-label="Zoom out" onClick={() => sceneApi.zoomBy(0.8)}><Minus size={17} /></button>
-      </div>
+      <ViewControls />
       <DragChip />
       {marqueeStyle && (
         <div

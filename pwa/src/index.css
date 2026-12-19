@@ -320,25 +320,6 @@ select option {
 .model-canvas {
   background: radial-gradient(ellipse at 50% 20%, var(--field), var(--canvas) 85%);
 }
-.view-buttons {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 4px;
-  gap: 1px;
-  border-radius: 10px;
-  box-shadow: 0 2px 6px #1821300c;
-  left: 14px;
-  top: 14px;
-}
-.view-buttons button {
-  border: 0;
-  height: 28px;
-  font-weight: 500;
-}
-.view-buttons button:hover {
-  background: var(--field);
-  color: var(--ink);
-}
 .palette,
 .inspector {
   flex: none;
@@ -365,8 +346,8 @@ select option {
   flex-direction: column;
   border-radius: 9px;
   padding: 3px 0 6px;
-  background: var(--field);
-  border: 1px solid transparent;
+  background: var(--surface);
+  border: 1px solid var(--line);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
@@ -377,7 +358,10 @@ select option {
   pointer-events: none;
   filter: drop-shadow(0 2px 2px #1c24351a);
 }
-.shape-card:hover,
+.shape-card:hover {
+  border-color: var(--muted);
+  background: var(--field);
+}
 .shape-card[aria-pressed="true"] {
   border-color: #e57165;
   background: var(--active);
@@ -463,6 +447,85 @@ select option {
   padding: 2px;
   border-radius: 6px;
   width: 66px;
+}
+.selection-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.selection-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+.selection-head strong {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  font-size: 15px;
+  font-weight: 620;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.selection-head strong::first-letter {
+  text-transform: uppercase;
+}
+.selection-head button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.selection-head button:hover {
+  background: var(--field);
+  color: var(--ink);
+}
+.selection-head button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--active-text);
+}
+.selection-sub {
+  margin: 2px 0 0 26px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.color-code {
+  font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--muted);
+}
+/* A number with its unit: the box is drawn by the wrapper, so the unit sits
+   inside it and the browser's own stepper arrows stay clear of it. */
+.unit-field {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: 58%;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding-right: 8px;
+}
+.unit-field:focus-within {
+  border-color: var(--accent);
+}
+.inspector details label .unit-field input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding-right: 4px;
+}
+.unit-field small {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
 }
 .empty-selection {
   display: grid;
@@ -615,7 +678,6 @@ select option {
   .export-action,
   .theme-toggle,
   .cloud-panel > button,
-  .view-buttons button,
   .status-select,
   .bottom-bar button,
   .tool-menu button,
@@ -642,9 +704,6 @@ select option {
   }
   .hover-reveal {
     opacity: 1;
-  }
-  .view-buttons button {
-    height: 40px;
   }
 }
 @media (max-width: 1050px) {
@@ -750,10 +809,6 @@ select option {
   .project-bar .brand:after {
     display: none;
   }
-  .view-buttons {
-    top: 6px;
-    left: 6px;
-  }
 }
 @media (max-width: 560px) {
   .project-bar {
@@ -810,29 +865,68 @@ select option {
     right: 8px;
     max-height: calc(100dvh - 160px);
   }
-  .view-buttons {
-    flex-direction: row;
-    top: auto;
-    bottom: 5px;
-    max-width: 96%;
-    overflow: auto;
-  }
-  .view-buttons button {
-    flex: none;
-    width: 42px;
-    padding: 0;
-    font-size: 11px;
-  }
 }
-.zoom-buttons {
+.view-controls {
   position: absolute;
   bottom: 14px;
   right: 14px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.zoom-buttons {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 9px;
   overflow: hidden;
   box-shadow: 0 2px 6px #18213012;
+}
+.zoom-buttons button[aria-expanded="true"] {
+  background: var(--field);
+  color: var(--accent);
+}
+.view-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px #1821301f;
+}
+.view-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+}
+.view-menu button:hover {
+  background: var(--field);
+}
+.view-menu kbd {
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+}
+.view-menu-toggle {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 6px 6px !important;
+}
+.view-menu-toggle svg {
+  color: var(--accent);
+}
+:root[data-pointer="coarse"] .view-menu button {
+  height: 42px;
+  font-size: 15px;
 }
 .zoom-buttons button {
   display: grid;
@@ -851,8 +945,8 @@ select option {
   height: 44px;
 }
 @media (max-width: 560px) {
-  .zoom-buttons {
-    bottom: 62px;
+  .view-controls {
+    bottom: 12px;
     right: 6px;
   }
 }
